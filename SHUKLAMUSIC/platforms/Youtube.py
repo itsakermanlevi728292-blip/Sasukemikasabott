@@ -38,6 +38,7 @@ async def download_song(link: str) -> str:
                 timeout=aiohttp.ClientTimeout(total=300)
             ) as resp:
                 if resp.status != 200:
+                    print(f"[MUSIC-API] {resp.status} for {video_id}: {(await resp.text())[:200]}")
                     return None
                 with open(file_path, "wb") as f:
                     async for chunk in resp.content.iter_chunked(131072):
@@ -45,7 +46,8 @@ async def download_song(link: str) -> str:
         if os.path.exists(file_path) and os.path.getsize(file_path) > 0:
             return file_path
         return None
-    except Exception:
+    except Exception as e:
+        print(f"[MUSIC-API] download error for {video_id}: {type(e).__name__}: {e}")
         if os.path.exists(file_path):
             try:
                 os.remove(file_path)
@@ -72,6 +74,7 @@ async def download_video(link: str) -> str:
                 timeout=aiohttp.ClientTimeout(total=600)
             ) as resp:
                 if resp.status != 200:
+                    print(f"[MUSIC-API] {resp.status} for {video_id}: {(await resp.text())[:200]}")
                     return None
                 with open(file_path, "wb") as f:
                     async for chunk in resp.content.iter_chunked(131072):
@@ -79,7 +82,8 @@ async def download_video(link: str) -> str:
         if os.path.exists(file_path) and os.path.getsize(file_path) > 0:
             return file_path
         return None
-    except Exception:
+    except Exception as e:
+        print(f"[MUSIC-API] download error for {video_id}: {type(e).__name__}: {e}")
         if os.path.exists(file_path):
             try:
                 os.remove(file_path)
@@ -278,3 +282,4 @@ class YouTubeAPI:
 
 
 YouTube = YouTubeAPI()
+ 
