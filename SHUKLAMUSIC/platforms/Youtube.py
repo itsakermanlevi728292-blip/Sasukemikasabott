@@ -8,9 +8,9 @@ from pyrogram.types import Message
 from py_yt import VideosSearch, Playlist
 import aiohttp
 
-API_URL = os.environ.get("SHRUTI_API_URL", "https://api.shrutibots.in")
+API_URL = os.environ.get("SHRUTI_API_URL", "https://sasukeytapi.onrender.com")
 
-API_KEY = os.environ.get("SHRUTI_API_KEY", "ShrutiBotsXylokmWLL7r0qA2DcBrP") ## Get This API KEY FROM TELEGRAM BOT USERNAME: @SHRUTIAPIBOT 
+API_KEY = os.environ.get("SHRUTI_API_KEY", "music_b65b0b02e597334ad12c9e361eeeaa8d") ## Get This API KEY FROM TELEGRAM BOT USERNAME: @SHRUTIAPIBOT 
 
 DOWNLOAD_DIR = "downloads"
 
