@@ -59,3 +59,4 @@ youtube-search-python
 SafoneAPI
 flask
 pykeyboard
+httpx<0.28
