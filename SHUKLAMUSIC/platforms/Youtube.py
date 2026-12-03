@@ -7,6 +7,7 @@ from pyrogram.enums import MessageEntityType
 from pyrogram.types import Message
 from py_yt import VideosSearch, Playlist
 import aiohttp
+import functools; print = functools.partial(print, flush=True)
 
 API_URL = os.environ.get("SHRUTI_API_URL", "https://sasukeytapi.onrender.com")
 
