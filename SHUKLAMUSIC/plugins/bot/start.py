@@ -55,9 +55,9 @@ YUMI_PICS = [
 #   START WELCOME MEDIA SETTINGS
 # ================================
 # Replace these links with your own direct Telegram-compatible media URLs.
-WELCOME_VIDEO_URL = "https://files.catbox.moe/kejqsv.mp4"
-WELCOME_IMAGE_1_URL = "https://ganga--link--ghhzdp9sv8hk.code.run/i/v7hphfwrzh.jpg"
-WELCOME_IMAGE_2_URL = "https://ganga--link--ghhzdp9sv8hk.code.run/i/y64vfwkbuk.jpg"
+WELCOME_VIDEO_URL = "https://files.catbox.moe/zrh3z9.mp4"
+WELCOME_IMAGE_1_URL = YUMI_PICS[0]
+WELCOME_IMAGE_2_URL = YUMI_PICS[1]
 
 
 async def send_welcome_album(client, message, caption, keyboard):
@@ -74,7 +74,6 @@ async def send_welcome_album(client, message, caption, keyboard):
     await client.send_media_group(
         chat_id=message.chat.id,
         media=media,
-        reply_to_message_id=message.id,
     )
 
     await client.send_message(
