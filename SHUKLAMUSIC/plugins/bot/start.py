@@ -4,7 +4,7 @@ import html
 import time
 from pyrogram import filters, enums
 from pyrogram.enums import ChatType
-from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, Message
+from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, InputMediaVideo, Message
 import yt_dlp
 
 import config
@@ -50,6 +50,40 @@ YUMI_PICS = [
 "https://d.uguu.se/KwggKBlJ.jpg",  
 
 ]
+
+# ================================
+#   START WELCOME MEDIA SETTINGS
+# ================================
+# Replace these links with your own direct Telegram-compatible media URLs.
+WELCOME_VIDEO_URL = "https://files.catbox.moe/zrh3z9.mp4"
+WELCOME_IMAGE_1_URL = YUMI_PICS[0]
+WELCOME_IMAGE_2_URL = YUMI_PICS[1]
+
+
+async def send_welcome_album(client, message, caption, keyboard):
+    """Send one video + two photos as a single Telegram album,
+    then send the welcome caption with the existing inline keyboard.
+    Telegram does not support inline keyboards directly on media albums.
+    """
+    media = [
+        InputMediaVideo(WELCOME_VIDEO_URL),
+        InputMediaPhoto(WELCOME_IMAGE_1_URL),
+        InputMediaPhoto(WELCOME_IMAGE_2_URL),
+    ]
+
+    await client.send_media_group(
+        chat_id=message.chat.id,
+        media=media,
+        reply_to_message_id=message.id,
+    )
+
+    await client.send_message(
+        chat_id=message.chat.id,
+        text=caption,
+        reply_markup=keyboard,
+        reply_to_message_id=message.id,
+        disable_web_page_preview=True,
+    )
 
 GREET = [
     "💞", "🥂", "🔍", "🧪", "🥂", "⚡️", "🔥",
@@ -266,10 +300,11 @@ async def start_pm(client, message: Message, _):
             await client.get_me()
         )
 
-        await message.reply_video(
-            "https://files.catbox.moe/zrh3z9.mp4",
-            caption=final_caption,
-            reply_markup=InlineKeyboardMarkup(out),
+        await send_welcome_album(
+            client,
+            message,
+            final_caption,
+            InlineKeyboardMarkup(out),
         )
         
         if await is_on_off(2):
@@ -305,10 +340,11 @@ async def start_gp(client, message: Message, _):
         message.chat
     )
 
-    await message.reply_video(
-        "https://files.catbox.moe/zrh3z9.mp4",
-        caption=final_caption,
-        reply_markup=InlineKeyboardMarkup(out),
+    await send_welcome_album(
+        client,
+        message,
+        final_caption,
+        InlineKeyboardMarkup(out),
     )
     return await add_served_chat(message.chat.id)
 
@@ -359,10 +395,11 @@ async def welcome(client, message: Message):
                     message.chat
                 )
 
-                await message.reply_video(
-                    "https://files.catbox.moe/zrh3z9.mp4",
-                    caption=final_caption,
-                    reply_markup=InlineKeyboardMarkup(out),
+                await send_welcome_album(
+                    client,
+                    message,
+                    final_caption,
+                    InlineKeyboardMarkup(out),
                 )
                 await add_served_chat(message.chat.id)
                 await message.stop_propagation()
