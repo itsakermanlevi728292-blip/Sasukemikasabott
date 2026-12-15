@@ -2,6 +2,9 @@ import asyncio
 import random
 import html
 import time
+import os
+import tempfile
+import aiohttp
 from pyrogram import filters, enums
 from pyrogram.enums import ChatType
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, InputMediaVideo, Message
@@ -60,29 +63,65 @@ WELCOME_IMAGE_1_URL = YUMI_PICS[0]
 WELCOME_IMAGE_2_URL = YUMI_PICS[1]
 
 
+async def _download_welcome_media(session, url, suffix):
+    """Download a public direct media URL to a temporary local file."""
+    async with session.get(url, timeout=aiohttp.ClientTimeout(total=60)) as response:
+        response.raise_for_status()
+        content = await response.read()
+        if not content:
+            raise ValueError(f"Empty media response from: {url}")
+    fd, path = tempfile.mkstemp(suffix=suffix)
+    with os.fdopen(fd, "wb") as file:
+        file.write(content)
+    return path
+
+
 async def send_welcome_album(client, message, caption, keyboard):
-    """Send one video + two photos as a single Telegram album,
-    then send the welcome caption with the existing inline keyboard.
-    Telegram does not support inline keyboards directly on media albums.
+    """Send one video + two photos as one album, then text with existing buttons.
+
+    Telegram does not allow inline keyboards on a media album itself.
+    Downloading URLs first also avoids Telegram-side MEDIA_INVALID URL errors.
     """
-    media = [
-        InputMediaVideo(WELCOME_VIDEO_URL),
-        InputMediaPhoto(WELCOME_IMAGE_1_URL),
-        InputMediaPhoto(WELCOME_IMAGE_2_URL),
-    ]
+    paths = []
+    try:
+        async with aiohttp.ClientSession(
+            headers={"User-Agent": "Mozilla/5.0"}
+        ) as session:
+            video_path = await _download_welcome_media(
+                session, WELCOME_VIDEO_URL, ".mp4"
+            )
+            paths.append(video_path)
+            image_1_path = await _download_welcome_media(
+                session, WELCOME_IMAGE_1_URL, ".jpg"
+            )
+            paths.append(image_1_path)
+            image_2_path = await _download_welcome_media(
+                session, WELCOME_IMAGE_2_URL, ".jpg"
+            )
+            paths.append(image_2_path)
 
-    await client.send_media_group(
-        chat_id=message.chat.id,
-        media=media,
-    )
+        await client.send_media_group(
+            chat_id=message.chat.id,
+            media=[
+                InputMediaVideo(video_path),
+                InputMediaPhoto(image_1_path),
+                InputMediaPhoto(image_2_path),
+            ],
+        )
 
-    await client.send_message(
-        chat_id=message.chat.id,
-        text=caption,
-        reply_markup=keyboard,
-        reply_to_message_id=message.id,
-        disable_web_page_preview=True,
-    )
+        await client.send_message(
+            chat_id=message.chat.id,
+            text=caption,
+            reply_markup=keyboard,
+            reply_to_message_id=message.id,
+            disable_web_page_preview=True,
+        )
+    finally:
+        for path in paths:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
 
 GREET = [
     "💞", "🥂", "🔍", "🧪", "🥂", "⚡️", "🔥",
