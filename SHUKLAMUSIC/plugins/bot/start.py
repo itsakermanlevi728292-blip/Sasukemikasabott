@@ -59,8 +59,8 @@ YUMI_PICS = [
 # ================================
 # Replace these links with your own direct Telegram-compatible media URLs.
 WELCOME_VIDEO_URL = "https://files.catbox.moe/zrh3z9.mp4"
-WELCOME_IMAGE_1_URL = YUMI_PICS[0]
-WELCOME_IMAGE_2_URL = YUMI_PICS[1]
+WELCOME_IMAGE_1_URL = "https://user76081.na.imgto.link/public/20261215/c5b5459fecd8c6e77e3b180d-24211.avif"
+WELCOME_IMAGE_2_URL = "https://user76081.na.imgto.link/public/20261215/c0518153fe06c84e6b92a677-24215.avif"
 
 
 async def _download_welcome_media(session, url, suffix):
