@@ -61,8 +61,8 @@ YUMI_PICS = [
 # <<< YAHAN APNI 2 IMAGES KE LINK DAAL DO >>>
 WELCOME_HERO_VIDEO = "https://files.catbox.moe/zrh3z9.mp4"
 WELCOME_CAROUSEL_IMAGES = [
-    "https://PASTE-YOUR-FIRST-IMAGE-LINK-HERE.jpg",
-    "https://PASTE-YOUR-SECOND-IMAGE-LINK-HERE.jpg",
+    "https://files.catbox.moe/86tdoh.jpg",
+    "https://files.catbox.moe/an9by0.jpg",
 ]
 
 GREET = [
