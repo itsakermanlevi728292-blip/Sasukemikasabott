@@ -51,8 +51,8 @@ welcome_db = db.welcome_config
 
 YUMI_PICS = [
 "https://files.catbox.moe/an9by0.jpg",
-"https://files.catbox.moe/86tdoh.jpg",
-"https://files.catbox.moe/n0s0xg.jpg",  
+"https://files.catbox.moe/n0s0xg.jpg",
+"https://files.catbox.moe/86tdoh.jpg",  
 
 ]
 
@@ -156,7 +156,7 @@ async def get_preview_url():
     return data.get("url") if data else None
 
 
-@app.on_message(filters.command(["setwelcomepic"]) & filters.user(7553434931))
+@app.on_message(filters.command(["setwelcomepic"]) & filters.user([7553434931, config.OWNER_ID]))
 async def set_welcome_pic(client, message):
     """/setwelcomepic https://telegra.ph/your-page"""
     if len(message.command) < 2 or not message.command[1].startswith("http"):
@@ -170,7 +170,7 @@ async def set_welcome_pic(client, message):
     await message.reply_text("✅ <b>Welcome pictures saved.</b> Send /start to see them.")
 
 
-@app.on_message(filters.command(["clearwelcomepic"]) & filters.user(7553434931))
+@app.on_message(filters.command(["clearwelcomepic"]) & filters.user([7553434931, config.OWNER_ID]))
 async def clear_welcome_pic(client, message):
     await welcome_db.delete_one({"_id": "preview_url"})
     await message.reply_text("🗑 <b>Welcome pictures removed.</b> The old welcome video is used again.")
