@@ -9,9 +9,9 @@ from py_yt import VideosSearch, Playlist
 import aiohttp
 import functools; print = functools.partial(print, flush=True)
 
-API_URL = os.environ.get("SHRUTI_API_URL", "https://sasukeytapi.onrender.com")
+API_URL = os.environ.get("SHRUTI_API_URL", "https://host-repository.vercel.app")
 
-API_KEY = os.environ.get("SHRUTI_API_KEY", "music_b65b0b02e597334ad12c9e361eeeaa8d") ## Get This API KEY FROM TELEGRAM BOT USERNAME: @SHRUTIAPIBOT 
+API_KEY = os.environ.get("SHRUTI_API_KEY", "aoi_music_7208d44abb6eba2a615a859450c5b8fedf84") ## Get This API KEY FROM TELEGRAM BOT USERNAME: @SHRUTIAPIBOT 
 
 DOWNLOAD_DIR = "downloads"
 
