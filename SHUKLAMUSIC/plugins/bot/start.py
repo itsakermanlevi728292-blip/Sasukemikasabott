@@ -1,14 +1,16 @@
 import asyncio
-import json
-import os
 import random
-import re
 import html
 import time
-import aiohttp
 from pyrogram import filters, enums
 from pyrogram.enums import ChatType
-from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, Message
+from pyrogram.types import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    InputMediaPhoto,
+    InputMediaVideo,
+    Message,
+)
 import yt_dlp
 
 import config
@@ -48,120 +50,19 @@ from strings import get_string
 # ================================
 welcome_db = db.welcome_config 
 
-# ================================
-#   START MESSAGE: PREMIUM EMOJI + COLOUR BUTTONS (Bot API)
-# ================================
-# Start pe ye media (photo/video link) random aayega. Photo: .jpg/.png/.webp, baaki video maane jayenge.
-START_MEDIA = [
-    "https://files.catbox.moe/zrh3z9.mp4",
-]
-
-# Button ke colour, order me ghoomte rehte hain:
-# "success" = hara, "primary" = neela, "danger" = laal. Colour nahi chahiye to list khali rakho: []
-BTN_STYLES = ["success", "primary"]
-
-# Buttons ke andar premium emoji ki IDs, button ke order me (upar se neeche, left se right).
-# Kisi button pe nahi chahiye to None likho. Example: ["5368324170671202286", None, "5370870893004203704"]
-BTN_ICONS = []
-
-_EMOJI_RE = re.compile(r"<emoji\s+id=[\"']?(\d+)[\"']?\s*>(.*?)</emoji>", re.S)
-
-
-def _tg_html(text):
-    """Pyrogram ke <emoji id=..> ko Bot API ke <tg-emoji emoji-id=..> me badalta hai."""
-    return _EMOJI_RE.sub(lambda m: f'<tg-emoji emoji-id="{m.group(1)}">{m.group(2)}</tg-emoji>', text)
-
-
-def _kb_json(markup, fancy=True):
-    rows, n = [], 0
-    for row in markup.inline_keyboard:
-        out = []
-        for b in row:
-            d = {"text": b.text}
-            if getattr(b, "url", None):
-                d["url"] = b.url
-            elif getattr(b, "callback_data", None):
-                cd = b.callback_data
-                d["callback_data"] = cd.decode() if isinstance(cd, bytes) else cd
-            elif getattr(b, "switch_inline_query_current_chat", None) is not None:
-                d["switch_inline_query_current_chat"] = b.switch_inline_query_current_chat
-            elif getattr(b, "switch_inline_query", None) is not None:
-                d["switch_inline_query"] = b.switch_inline_query
-            elif getattr(b, "user_id", None):
-                d["url"] = f"tg://user?id={b.user_id}"
-            elif getattr(b, "web_app", None):
-                d["web_app"] = {"url": b.web_app.url}
-            else:
-                continue
-            if fancy:
-                if BTN_STYLES:
-                    d["style"] = BTN_STYLES[n % len(BTN_STYLES)]
-                if n < len(BTN_ICONS) and BTN_ICONS[n]:
-                    d["icon_custom_emoji_id"] = str(BTN_ICONS[n])
-            n += 1
-            out.append(d)
-        if out:
-            rows.append(out)
-    return rows
-
-
-async def _botapi(method, payload):
-    token = getattr(config, "BOT_TOKEN", None) or os.getenv("BOT_TOKEN")
-    if not token:
-        return False
-    async with aiohttp.ClientSession() as sess:
-        async with sess.post(
-            f"https://api.telegram.org/bot{token}/{method}",
-            json=payload,
-            timeout=aiohttp.ClientTimeout(total=25),
-        ) as r:
-            data = await r.json()
-    if not data.get("ok"):
-        print(f"[START] Bot API {method} fail: {data.get('description')}", flush=True)
-    return bool(data.get("ok"))
-
-
-def _is_photo(url):
-    return url.lower().split("?")[0].endswith((".jpg", ".jpeg", ".png", ".webp"))
-
-
-async def send_start(chat_id, caption, markup, reply_to=None):
-    media = random.choice(START_MEDIA)
-    method, key = ("sendPhoto", "photo") if _is_photo(media) else ("sendVideo", "video")
-    for fancy in (True, False):          # pehle colour+emoji buttons, na chale to simple buttons
-        payload = {
-            "chat_id": chat_id,
-            key: media,
-            "caption": _tg_html(caption),
-            "parse_mode": "HTML",
-            "reply_markup": {"inline_keyboard": _kb_json(markup, fancy)},
-        }
-        if reply_to:
-            payload["reply_parameters"] = {"message_id": reply_to, "allow_sending_without_reply": True}
-        try:
-            if await _botapi(method, payload):
-                return True
-        except Exception as e:
-            print(f"[START] send error: {e}", flush=True)
-    return False
-
-
-async def send_or_fallback(message, caption, markup):
-    """Naya tareeka fail ho to purana (Pyrogram) tareeka chalta hai, taaki start kabhi band na ho."""
-    if await send_start(message.chat.id, caption, markup, getattr(message, "id", None)):
-        return
-    media = START_MEDIA[0]
-    if _is_photo(media):
-        await message.reply_photo(media, caption=caption, reply_markup=markup)
-    else:
-        await message.reply_video(media, caption=caption, reply_markup=markup)
-
-
 YUMI_PICS = [
 "https://n.uguu.se/DlpFAoxS.jpg",
 "https://d.uguu.se/jtBiNkmc.jpg",
 "https://d.uguu.se/KwggKBlJ.jpg",  
 
+]
+
+# DM /start par video ke saath carousel (album) me ye 2 images bhi dikhengi.
+# <<< YAHAN APNI 2 IMAGES KE LINK DAAL DO >>>
+WELCOME_HERO_VIDEO = "https://files.catbox.moe/zrh3z9.mp4"
+WELCOME_CAROUSEL_IMAGES = [
+    "https://PASTE-YOUR-FIRST-IMAGE-LINK-HERE.jpg",
+    "https://PASTE-YOUR-SECOND-IMAGE-LINK-HERE.jpg",
 ]
 
 GREET = [
@@ -176,7 +77,7 @@ async def delete_sticker_after_delay(message, delay):
 #      SET WELCOME COMMANDS
 # ================================
 # Yahan maine filter change karke aapki ID laga di hai (Ping jaisa)
-@app.on_message(filters.command(["setwelcome_dm", "setwelcome_grp"]) & filters.user(8672927645))
+@app.on_message(filters.command(["setwelcome_dm", "setwelcome_grp"]) & filters.user(7553434931))
 async def set_welcome_msg(client, message):
     cmd = message.command[0].lower()
     msg_type = "welcome_dm" if "dm" in cmd else "welcome_group"
@@ -379,8 +280,28 @@ async def start_pm(client, message: Message, _):
             await client.get_me()
         )
 
-        await send_or_fallback(message, final_caption, InlineKeyboardMarkup(out))
-        
+        # Message 1: carousel (album) — hero video + 2 images, swipeable dots jaisa
+        # Felix-wale channel me dikha tha. Telegram albums par caption/buttons nahi
+        # lagte, isliye ye message bilkul plain jaata hai.
+        try:
+            await client.send_media_group(
+                chat_id=message.chat.id,
+                media=[
+                    InputMediaVideo(WELCOME_HERO_VIDEO),
+                    *[InputMediaPhoto(img) for img in WELCOME_CAROUSEL_IMAGES],
+                ],
+            )
+        except Exception as ex:
+            print(f"welcome carousel failed: {ex}")
+
+        # Message 2: wahi purana caption + buttons (ab text message ke roop me,
+        # kyunki video upar album me ja chuka hai)
+        await message.reply_text(
+            final_caption,
+            reply_markup=InlineKeyboardMarkup(out),
+            disable_web_page_preview=True,
+        )
+
         if await is_on_off(2):
             await app.send_message(
                 chat_id=config.LOGGER_ID,
@@ -414,7 +335,11 @@ async def start_gp(client, message: Message, _):
         message.chat
     )
 
-    await send_or_fallback(message, final_caption, InlineKeyboardMarkup(out))
+    await message.reply_video(
+        "https://files.catbox.moe/zrh3z9.mp4",
+        caption=final_caption,
+        reply_markup=InlineKeyboardMarkup(out),
+    )
     return await add_served_chat(message.chat.id)
 
 # ================================
@@ -464,7 +389,11 @@ async def welcome(client, message: Message):
                     message.chat
                 )
 
-                await send_or_fallback(message, final_caption, InlineKeyboardMarkup(out))
+                await message.reply_video(
+                    "https://files.catbox.moe/zrh3z9.mp4",
+                    caption=final_caption,
+                    reply_markup=InlineKeyboardMarkup(out),
+                )
                 await add_served_chat(message.chat.id)
                 await message.stop_propagation()
         except Exception as ex:
