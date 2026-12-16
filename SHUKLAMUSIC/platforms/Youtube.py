@@ -1,96 +1,250 @@
 import asyncio
+import logging
 import os
 import re
-from typing import Union
+import time
+import traceback
+from typing import Optional, Union
+
+import aiohttp
 import yt_dlp
+from py_yt import Playlist, VideosSearch
 from pyrogram.enums import MessageEntityType
 from pyrogram.types import Message
-from py_yt import VideosSearch, Playlist
-import aiohttp
-import functools; print = functools.partial(print, flush=True)
 
-API_URL = os.environ.get("SHRUTI_API_URL", "https://host-repository.vercel.app")
+LOGGER = logging.getLogger(__name__)
 
-API_KEY = os.environ.get("SHRUTI_API_KEY", "aoi_music_7208d44abb6eba2a615a859450c5b8fedf84") ## Get This API KEY FROM TELEGRAM BOT USERNAME: @SHRUTIAPIBOT 
+# ---------------- Aoi Music API Configuration ----------------
+# Base URL: https://host-repository.vercel.app (override via AOI_API_URL or API_URL)
+API_URL = (
+    os.environ.get("AOI_API_URL")
+    or os.environ.get("API_URL")
+    or "https://www.aoinetwork.in"
+).strip().rstrip("/")
+
+# Optional fallback keys list (or pass via AOI_API_KEY / API_KEY / AOI_API_KEYS env vars)
+API_KEYS: list[str] = []
+
+
+def _load_env_keys() -> None:
+    raw_sources = [
+        os.environ.get("AOI_API_KEYS", "aoi_music_7208d44abb6eba2a615a859450c5b8fedf84"),
+        os.environ.get("API_KEYS", ""),
+        os.environ.get("AOI_API_KEY", ""),
+        os.environ.get("API_KEY", ""),
+    ]
+    collected: list[str] = []
+    for raw in raw_sources:
+        if not raw:
+            continue
+        for item in raw.split(","):
+            key = item.strip()
+            if key and key not in collected and key not in API_KEYS:
+                collected.append(key)
+    for key in reversed(collected):
+        API_KEYS.insert(0, key)
+
+
+_load_env_keys()
+
+# ---------------- Smart API Key Rotation ----------------
+# Jis key ka limit/coins khatam ho jaye usse KEY_COOLDOWN seconds ke liye skip kiya jata hai
+# aur jo key chal rahi hai wahi sabse pehle try hoti hai.
+KEY_COOLDOWN = 3600  # 1 hour cooldown before retrying a rate-limited key
+_blocked_until: dict[str, float] = {}
+_preferred_key: Optional[str] = None
 
 DOWNLOAD_DIR = "downloads"
+_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
 
-def time_to_seconds(time):
-    stringt = str(time)
+def get_api_keys_in_order() -> list[str]:
+    now = time.time()
+    keys = [k for k in API_KEYS if _blocked_until.get(k, 0) <= now]
+    if not keys:
+        keys = list(API_KEYS)
+    if _preferred_key in keys:
+        keys.remove(_preferred_key)
+        keys.insert(0, _preferred_key)
+    return keys
+
+
+def mark_key_bad(key: str) -> None:
+    _blocked_until[key] = time.time() + KEY_COOLDOWN
+    left = sum(1 for k in API_KEYS if _blocked_until.get(k, 0) <= time.time())
+    LOGGER.warning(
+        "[aoi-api] key ...%s quota/auth failed, %d/%d keys active",
+        key[-4:],
+        left,
+        len(API_KEYS),
+    )
+
+
+def mark_key_good(key: str) -> None:
+    global _preferred_key
+    _preferred_key = key
+
+
+def _is_limit(status: int, body: str = "", code: str = "") -> bool:
+    c = (code or "").upper()
+    if c in {"DAILY_LIMIT_REACHED", "INSUFFICIENT_COINS", "INVALID_API_KEY", "ACCOUNT_BANNED"}:
+        return True
+    b = (body or "").lower()
+    return status in (401, 402, 403, 429) or any(
+        w in b for w in ("limit", "quota", "expired", "invalid", "exceeded", "insufficient coins")
+    )
+
+
+def _extract_video_id(link: str) -> str:
+    raw = str(link or "").strip()
+    if not raw:
+        return ""
+    if _VIDEO_ID_RE.match(raw):
+        return raw
+    if "v=" in raw:
+        vid = raw.split("v=")[-1].split("&")[0].split("?")[0].strip()
+        if vid:
+            return vid
+    for marker in ("youtu.be/", "youtube.com/shorts/", "youtube.com/live/", "youtube.com/embed/"):
+        if marker in raw:
+            vid = raw.split(marker)[-1].split("?")[0].split("&")[0].split("/")[0].strip()
+            if vid:
+                return vid
+    return raw
+
+
+def time_to_seconds(time_val) -> int:
+    stringt = str(time_val)
     return sum(int(x) * 60 ** i for i, x in enumerate(reversed(stringt.split(":"))))
 
 
-async def download_song(link: str) -> str:
-    video_id = link.split("v=")[-1].split("&")[0] if "v=" in link else link
+async def _download_via_aoi_api(link: str, media_type: str) -> Optional[str]:
+    video_id = _extract_video_id(link)
     if not video_id or len(video_id) < 3:
         return None
 
+    ext = "mp4" if media_type == "video" else "mp3"
     os.makedirs(DOWNLOAD_DIR, exist_ok=True)
-    file_path = os.path.join(DOWNLOAD_DIR, f"{video_id}.mp3")
+    file_path = os.path.join(DOWNLOAD_DIR, f"{video_id}.{ext}")
     if os.path.exists(file_path) and os.path.getsize(file_path) > 0:
         return file_path
 
-    try:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(
-                f"{API_URL}/download",
-                params={"url": video_id, "type": "audio", "api_key": API_KEY},
-                timeout=aiohttp.ClientTimeout(total=300)
-            ) as resp:
-                if resp.status != 200:
-                    print(f"[MUSIC-API] {resp.status} for {video_id}: {(await resp.text())[:200]}")
-                    return None
-                with open(file_path, "wb") as f:
-                    async for chunk in resp.content.iter_chunked(131072):
-                        f.write(chunk)
-        if os.path.exists(file_path) and os.path.getsize(file_path) > 0:
-            return file_path
-        return None
-    except Exception as e:
-        print(f"[MUSIC-API] download error for {video_id}: {type(e).__name__}: {e}")
-        if os.path.exists(file_path):
-            try:
-                os.remove(file_path)
-            except Exception:
-                pass
+    keys = get_api_keys_in_order()
+    if not keys:
+        LOGGER.error("[aoi-api] No API key configured! Set AOI_API_KEY or API_KEY in environment.")
         return None
 
-
-async def download_video(link: str) -> str:
-    video_id = link.split("v=")[-1].split("&")[0] if "v=" in link else link
-    if not video_id or len(video_id) < 3:
-        return None
-
-    os.makedirs(DOWNLOAD_DIR, exist_ok=True)
-    file_path = os.path.join(DOWNLOAD_DIR, f"{video_id}.mp4")
-    if os.path.exists(file_path) and os.path.getsize(file_path) > 0:
-        return file_path
+    tmp_path = f"{file_path}.part"
+    total_timeout = 600 if media_type == "video" else 300
+    endpoint = f"{API_URL}/api/{media_type}/{video_id}"
 
     try:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(
-                f"{API_URL}/download",
-                params={"url": video_id, "type": "video", "api_key": API_KEY},
-                timeout=aiohttp.ClientTimeout(total=600)
-            ) as resp:
-                if resp.status != 200:
-                    print(f"[MUSIC-API] {resp.status} for {video_id}: {(await resp.text())[:200]}")
-                    return None
-                with open(file_path, "wb") as f:
-                    async for chunk in resp.content.iter_chunked(131072):
-                        f.write(chunk)
-        if os.path.exists(file_path) and os.path.getsize(file_path) > 0:
-            return file_path
+        async with aiohttp.ClientSession(
+            headers={"User-Agent": "AoiMusicBot/1.0"}
+        ) as session:
+            for api_key in keys:
+                try:
+                    # 1. Request stream metadata from Aoi Music API
+                    async with session.get(
+                        endpoint,
+                        headers={"X-API-Key": api_key, "Accept": "application/json"},
+                        timeout=aiohttp.ClientTimeout(total=65),
+                    ) as resp:
+                        ctype = resp.headers.get("Content-Type", "").lower()
+
+                        # Support direct binary stream if proxy returns raw media
+                        if resp.status == 200 and "json" not in ctype:
+                            with open(tmp_path, "wb") as f:
+                                async for chunk in resp.content.iter_chunked(131072):
+                                    f.write(chunk)
+                            if os.path.exists(tmp_path) and os.path.getsize(tmp_path) > 0:
+                                os.replace(tmp_path, file_path)
+                                mark_key_good(api_key)
+                                return file_path
+                            if os.path.exists(tmp_path):
+                                os.remove(tmp_path)
+                            continue
+
+                        data = await resp.json(content_type=None) if "json" in ctype else None
+                        if resp.status != 200 or not isinstance(data, dict) or not data.get("ok"):
+                            err_code = data.get("code", "") if isinstance(data, dict) else ""
+                            err_msg = (
+                                data.get("error", "")
+                                if isinstance(data, dict)
+                                else (await resp.text())[:200]
+                            )
+                            LOGGER.warning(
+                                "[aoi-api] %s key ...%s failed (%s %s): %s",
+                                media_type,
+                                api_key[-4:],
+                                resp.status,
+                                err_code,
+                                err_msg,
+                            )
+                            if _is_limit(resp.status, err_msg, err_code):
+                                mark_key_bad(api_key)
+                            continue
+
+                        stream_url = data.get("stream_url") or data.get("url")
+                        if not stream_url:
+                            LOGGER.warning("[aoi-api] missing stream URL for %s", video_id)
+                            continue
+
+                    # 2. Stream the prepared media file to disk atomically
+                    async with session.get(
+                        stream_url,
+                        timeout=aiohttp.ClientTimeout(total=total_timeout),
+                    ) as media_resp:
+                        if media_resp.status != 200:
+                            LOGGER.warning(
+                                "[aoi-api] stream download failed for %s (status %s)",
+                                video_id,
+                                media_resp.status,
+                            )
+                            continue
+                        with open(tmp_path, "wb") as f:
+                            async for chunk in media_resp.content.iter_chunked(131072):
+                                f.write(chunk)
+
+                    if os.path.exists(tmp_path) and os.path.getsize(tmp_path) > 0:
+                        os.replace(tmp_path, file_path)
+                        mark_key_good(api_key)
+                        return file_path
+                    if os.path.exists(tmp_path):
+                        os.remove(tmp_path)
+                except Exception:
+                    LOGGER.error("[aoi-api] request error for key ...%s", api_key[-4:], exc_info=True)
+                    if os.path.exists(tmp_path):
+                        try:
+                            os.remove(tmp_path)
+                        except OSError:
+                            pass
+                    continue
+
+        LOGGER.error(
+            "[aoi-api] DOWNLOAD FAILED for %s (%s): no API key returned a valid file (API_URL=%s)",
+            video_id,
+            media_type,
+            API_URL,
+        )
         return None
-    except Exception as e:
-        print(f"[MUSIC-API] download error for {video_id}: {type(e).__name__}: {e}")
-        if os.path.exists(file_path):
-            try:
-                os.remove(file_path)
-            except Exception:
-                pass
+    except Exception:
+        LOGGER.error("[aoi-api] download crashed for %s", video_id, exc_info=True)
+        for p in (tmp_path, file_path):
+            if os.path.exists(p):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
         return None
+
+
+async def download_song(link: str) -> Optional[str]:
+    return await _download_via_aoi_api(link, "audio")
+
+
+async def download_video(link: str) -> Optional[str]:
+    return await _download_via_aoi_api(link, "video")
 
 
 class YouTubeAPI:
@@ -227,16 +381,16 @@ class YouTubeAPI:
         with ydl:
             formats_available = []
             r = ydl.extract_info(link, download=False)
-            for format in r["formats"]:
+            for fmt in r["formats"]:
                 try:
-                    if "dash" not in str(format["format"]).lower():
+                    if "dash" not in str(fmt["format"]).lower():
                         formats_available.append(
                             {
-                                "format": format["format"],
-                                "filesize": format.get("filesize"),
-                                "format_id": format["format_id"],
-                                "ext": format["ext"],
-                                "format_note": format["format_note"],
+                                "format": fmt["format"],
+                                "filesize": fmt.get("filesize"),
+                                "format_id": fmt["format_id"],
+                                "ext": fmt["ext"],
+                                "format_note": fmt["format_note"],
                                 "yturl": link,
                             }
                         )
@@ -267,7 +421,7 @@ class YouTubeAPI:
         songvideo: Union[bool, str] = None,
         format_id: Union[bool, str] = None,
         title: Union[bool, str] = None,
-    ) -> str:
+    ) -> tuple:
         if videoid:
             link = self.base + link
         try:
@@ -283,4 +437,3 @@ class YouTubeAPI:
 
 
 YouTube = YouTubeAPI()
- 
