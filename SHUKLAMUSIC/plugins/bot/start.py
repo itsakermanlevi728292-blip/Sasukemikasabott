@@ -1,13 +1,14 @@
 import asyncio
+import json
+import os
 import random
+import re
 import html
 import time
-import os
-import tempfile
 import aiohttp
 from pyrogram import filters, enums
 from pyrogram.enums import ChatType
-from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, InputMediaVideo, Message
+from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, Message
 import yt_dlp
 
 import config
@@ -47,81 +48,121 @@ from strings import get_string
 # ================================
 welcome_db = db.welcome_config 
 
+# ================================
+#   START MESSAGE: PREMIUM EMOJI + COLOUR BUTTONS (Bot API)
+# ================================
+# Start pe ye media (photo/video link) random aayega. Photo: .jpg/.png/.webp, baaki video maane jayenge.
+START_MEDIA = [
+    "https://files.catbox.moe/zrh3z9.mp4",
+]
+
+# Button ke colour, order me ghoomte rehte hain:
+# "success" = hara, "primary" = neela, "danger" = laal. Colour nahi chahiye to list khali rakho: []
+BTN_STYLES = ["success", "primary"]
+
+# Buttons ke andar premium emoji ki IDs, button ke order me (upar se neeche, left se right).
+# Kisi button pe nahi chahiye to None likho. Example: ["5368324170671202286", None, "5370870893004203704"]
+BTN_ICONS = []
+
+_EMOJI_RE = re.compile(r"<emoji\s+id=[\"']?(\d+)[\"']?\s*>(.*?)</emoji>", re.S)
+
+
+def _tg_html(text):
+    """Pyrogram ke <emoji id=..> ko Bot API ke <tg-emoji emoji-id=..> me badalta hai."""
+    return _EMOJI_RE.sub(lambda m: f'<tg-emoji emoji-id="{m.group(1)}">{m.group(2)}</tg-emoji>', text)
+
+
+def _kb_json(markup, fancy=True):
+    rows, n = [], 0
+    for row in markup.inline_keyboard:
+        out = []
+        for b in row:
+            d = {"text": b.text}
+            if getattr(b, "url", None):
+                d["url"] = b.url
+            elif getattr(b, "callback_data", None):
+                cd = b.callback_data
+                d["callback_data"] = cd.decode() if isinstance(cd, bytes) else cd
+            elif getattr(b, "switch_inline_query_current_chat", None) is not None:
+                d["switch_inline_query_current_chat"] = b.switch_inline_query_current_chat
+            elif getattr(b, "switch_inline_query", None) is not None:
+                d["switch_inline_query"] = b.switch_inline_query
+            elif getattr(b, "user_id", None):
+                d["url"] = f"tg://user?id={b.user_id}"
+            elif getattr(b, "web_app", None):
+                d["web_app"] = {"url": b.web_app.url}
+            else:
+                continue
+            if fancy:
+                if BTN_STYLES:
+                    d["style"] = BTN_STYLES[n % len(BTN_STYLES)]
+                if n < len(BTN_ICONS) and BTN_ICONS[n]:
+                    d["icon_custom_emoji_id"] = str(BTN_ICONS[n])
+            n += 1
+            out.append(d)
+        if out:
+            rows.append(out)
+    return rows
+
+
+async def _botapi(method, payload):
+    token = getattr(config, "BOT_TOKEN", None) or os.getenv("BOT_TOKEN")
+    if not token:
+        return False
+    async with aiohttp.ClientSession() as sess:
+        async with sess.post(
+            f"https://api.telegram.org/bot{token}/{method}",
+            json=payload,
+            timeout=aiohttp.ClientTimeout(total=25),
+        ) as r:
+            data = await r.json()
+    if not data.get("ok"):
+        print(f"[START] Bot API {method} fail: {data.get('description')}", flush=True)
+    return bool(data.get("ok"))
+
+
+def _is_photo(url):
+    return url.lower().split("?")[0].endswith((".jpg", ".jpeg", ".png", ".webp"))
+
+
+async def send_start(chat_id, caption, markup, reply_to=None):
+    media = random.choice(START_MEDIA)
+    method, key = ("sendPhoto", "photo") if _is_photo(media) else ("sendVideo", "video")
+    for fancy in (True, False):          # pehle colour+emoji buttons, na chale to simple buttons
+        payload = {
+            "chat_id": chat_id,
+            key: media,
+            "caption": _tg_html(caption),
+            "parse_mode": "HTML",
+            "reply_markup": {"inline_keyboard": _kb_json(markup, fancy)},
+        }
+        if reply_to:
+            payload["reply_parameters"] = {"message_id": reply_to, "allow_sending_without_reply": True}
+        try:
+            if await _botapi(method, payload):
+                return True
+        except Exception as e:
+            print(f"[START] send error: {e}", flush=True)
+    return False
+
+
+async def send_or_fallback(message, caption, markup):
+    """Naya tareeka fail ho to purana (Pyrogram) tareeka chalta hai, taaki start kabhi band na ho."""
+    if await send_start(message.chat.id, caption, markup, getattr(message, "id", None)):
+        return
+    media = START_MEDIA[0]
+    if _is_photo(media):
+        await message.reply_photo(media, caption=caption, reply_markup=markup)
+    else:
+        await message.reply_video(media, caption=caption, reply_markup=markup)
+
+
 YUMI_PICS = [
 "https://n.uguu.se/DlpFAoxS.jpg",
 "https://d.uguu.se/jtBiNkmc.jpg",
 "https://d.uguu.se/KwggKBlJ.jpg",  
 
 ]
-
-# ================================
-#   START WELCOME MEDIA SETTINGS
-# ================================
-# Replace these links with your own direct Telegram-compatible media URLs.
-WELCOME_VIDEO_URL = "https://files.catbox.moe/zrh3z9.mp4"
-WELCOME_IMAGE_1_URL = "https://files.catbox.moe/an9by0.jpg"
-WELCOME_IMAGE_2_URL = "https://files.catbox.moe/86tdoh.jpg"
-
-
-async def _download_welcome_media(session, url, suffix):
-    """Download a public direct media URL to a temporary local file."""
-    async with session.get(url, timeout=aiohttp.ClientTimeout(total=60)) as response:
-        response.raise_for_status()
-        content = await response.read()
-        if not content:
-            raise ValueError(f"Empty media response from: {url}")
-    fd, path = tempfile.mkstemp(suffix=suffix)
-    with os.fdopen(fd, "wb") as file:
-        file.write(content)
-    return path
-
-
-async def send_welcome_album(client, message, caption, keyboard):
-    """Send one video + two photos as one album, then text with existing buttons.
-
-    Telegram does not allow inline keyboards on a media album itself.
-    Downloading URLs first also avoids Telegram-side MEDIA_INVALID URL errors.
-    """
-    paths = []
-    try:
-        async with aiohttp.ClientSession(
-            headers={"User-Agent": "Mozilla/5.0"}
-        ) as session:
-            video_path = await _download_welcome_media(
-                session, WELCOME_VIDEO_URL, ".mp4"
-            )
-            paths.append(video_path)
-            image_1_path = await _download_welcome_media(
-                session, WELCOME_IMAGE_1_URL, ".jpg"
-            )
-            paths.append(image_1_path)
-            image_2_path = await _download_welcome_media(
-                session, WELCOME_IMAGE_2_URL, ".jpg"
-            )
-            paths.append(image_2_path)
-
-        await client.send_media_group(
-            chat_id=message.chat.id,
-            media=[
-                InputMediaVideo(video_path),
-                InputMediaPhoto(image_1_path),
-                InputMediaPhoto(image_2_path),
-            ],
-        )
-
-        await client.send_message(
-            chat_id=message.chat.id,
-            text=caption,
-            reply_markup=keyboard,
-            reply_to_message_id=message.id,
-            disable_web_page_preview=True,
-        )
-    finally:
-        for path in paths:
-            try:
-                os.remove(path)
-            except OSError:
-                pass
 
 GREET = [
     "💞", "🥂", "🔍", "🧪", "🥂", "⚡️", "🔥",
@@ -135,7 +176,7 @@ async def delete_sticker_after_delay(message, delay):
 #      SET WELCOME COMMANDS
 # ================================
 # Yahan maine filter change karke aapki ID laga di hai (Ping jaisa)
-@app.on_message(filters.command(["setwelcome_dm", "setwelcome_grp"]) & filters.user(7553434931))
+@app.on_message(filters.command(["setwelcome_dm", "setwelcome_grp"]) & filters.user(8672927645))
 async def set_welcome_msg(client, message):
     cmd = message.command[0].lower()
     msg_type = "welcome_dm" if "dm" in cmd else "welcome_group"
@@ -338,12 +379,7 @@ async def start_pm(client, message: Message, _):
             await client.get_me()
         )
 
-        await send_welcome_album(
-            client,
-            message,
-            final_caption,
-            InlineKeyboardMarkup(out),
-        )
+        await send_or_fallback(message, final_caption, InlineKeyboardMarkup(out))
         
         if await is_on_off(2):
             await app.send_message(
@@ -378,12 +414,7 @@ async def start_gp(client, message: Message, _):
         message.chat
     )
 
-    await send_welcome_album(
-        client,
-        message,
-        final_caption,
-        InlineKeyboardMarkup(out),
-    )
+    await send_or_fallback(message, final_caption, InlineKeyboardMarkup(out))
     return await add_served_chat(message.chat.id)
 
 # ================================
@@ -433,12 +464,7 @@ async def welcome(client, message: Message):
                     message.chat
                 )
 
-                await send_welcome_album(
-                    client,
-                    message,
-                    final_caption,
-                    InlineKeyboardMarkup(out),
-                )
+                await send_or_fallback(message, final_caption, InlineKeyboardMarkup(out))
                 await add_served_chat(message.chat.id)
                 await message.stop_propagation()
         except Exception as ex:
