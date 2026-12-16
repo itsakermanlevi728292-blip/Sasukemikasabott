@@ -4,13 +4,13 @@ import html
 import time
 from pyrogram import filters, enums
 from pyrogram.enums import ChatType
-from pyrogram.types import (
-    InlineKeyboardButton,
-    InlineKeyboardMarkup,
-    InputMediaPhoto,
-    Message,
-)
+from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, Message
 import yt_dlp
+
+try:
+    from pyrogram.types import LinkPreviewOptions
+except ImportError:  # old Pyrogram: no link_preview_options, the old video welcome is used
+    LinkPreviewOptions = None
 
 import config
 from SHUKLAMUSIC import app
@@ -47,27 +47,27 @@ from strings import get_string
 # ================================
 #        DATABASE SETUP
 # ================================
-welcome_db = db.welcome_config
+welcome_db = db.welcome_config 
 
 YUMI_PICS = [
-    "https://files.catbox.moe/shthm8.jpg",
-    "https://files.catbox.moe/3g001b.jpg",
-    "https://files.catbox.moe/rib6ip.jpg",
+"https://n.uguu.se/DlpFAoxS.jpg",
+"https://d.uguu.se/jtBiNkmc.jpg",
+"https://d.uguu.se/KwggKBlJ.jpg",  
+
 ]
 
 GREET = [
     "💞", "🥂", "🔍", "🧪", "🥂", "⚡️", "🔥",
 ]
 
-
 async def delete_sticker_after_delay(message, delay):
     await asyncio.sleep(delay)
     await message.delete()
 
-
 # ================================
 #      SET WELCOME COMMANDS
 # ================================
+# Yahan maine filter change karke aapki ID laga di hai (Ping jaisa)
 @app.on_message(filters.command(["setwelcome_dm", "setwelcome_grp"]) & filters.user(7553434931))
 async def set_welcome_msg(client, message):
     cmd = message.command[0].lower()
@@ -92,7 +92,7 @@ async def set_welcome_msg(client, message):
         else:
             new_msg = message.text.html.split(None, 1)[1]
     except (IndexError, AttributeError):
-        return await message.reply_text("❌ Text extract nahi kar paya. Dobara try karein.")
+         return await message.reply_text("❌ Text extract nahi kar paya. Dobara try karein.")
 
     # Save to Database
     await welcome_db.update_one(
@@ -100,7 +100,7 @@ async def set_welcome_msg(client, message):
         {"$set": {"message": new_msg}},
         upsert=True
     )
-
+    
     await message.reply_text(f"✅ <b>{msg_type.replace('_', ' ').upper()} message has been set!</b>")
 
 
@@ -122,11 +122,10 @@ async def reset_welcome_msg(client, message):
             "<i>Already using the default message.</i>"
         )
 
-
 # Helper to get welcome text
 async def get_welcome_caption(msg_type, default_text, user, bot, chat=None):
     data = await welcome_db.find_one({"_id": msg_type})
-
+    
     if data and "message" in data:
         text = data["message"]
         # Replace Placeholders
@@ -137,8 +136,71 @@ async def get_welcome_caption(msg_type, default_text, user, bot, chat=None):
         if chat:
             text = text.replace("{chat_name}", chat.title)
         return text
-
+    
     return default_text
+
+# ================================
+#   WELCOME PICTURES (slideshow)
+# ================================
+# The slideshow with the dots is the link preview of a telegra.ph page that holds
+# your images or videos. The link is saved in the database, so it can be changed
+# any time with /setwelcomepic, without touching the code.
+DEFAULT_WELCOME_VIDEO = "https://files.catbox.moe/zrh3z9.mp4"
+
+
+async def get_preview_url():
+    try:
+        data = await welcome_db.find_one({"_id": "preview_url"})
+    except Exception:
+        return None
+    return data.get("url") if data else None
+
+
+@app.on_message(filters.command(["setwelcomepic"]) & filters.user(7553434931))
+async def set_welcome_pic(client, message):
+    """/setwelcomepic https://telegra.ph/your-page"""
+    if len(message.command) < 2 or not message.command[1].startswith("http"):
+        return await message.reply_text(
+            "❌ <b>Usage:</b>\n<code>/setwelcomepic https://telegra.ph/your-page</code>\n\n"
+            "Make a page on telegra.ph with your images or videos and send me its link."
+        )
+    await welcome_db.update_one(
+        {"_id": "preview_url"}, {"$set": {"url": message.command[1]}}, upsert=True
+    )
+    await message.reply_text("✅ <b>Welcome pictures saved.</b> Send /start to see them.")
+
+
+@app.on_message(filters.command(["clearwelcomepic"]) & filters.user(7553434931))
+async def clear_welcome_pic(client, message):
+    await welcome_db.delete_one({"_id": "preview_url"})
+    await message.reply_text("🗑 <b>Welcome pictures removed.</b> The old welcome video is used again.")
+
+
+async def send_welcome(message, caption, markup):
+    """Sends the welcome message. With a pictures link set: a text message with the
+    slideshow above it and the buttons below. Otherwise: the old video message."""
+    url = await get_preview_url()
+    if url:
+        hidden_link = f'<a href="{html.escape(url, quote=True)}">\u200b</a>'
+        text = hidden_link + caption
+        try:
+            if LinkPreviewOptions is not None:
+                return await message.reply_text(
+                    text,
+                    reply_markup=markup,
+                    link_preview_options=LinkPreviewOptions(
+                        url=url, show_above_text=True, prefer_large_media=True
+                    ),
+                )
+        except TypeError:
+            pass  # this Pyrogram does not know link_preview_options
+        except Exception as ex:
+            print(f"welcome preview failed: {ex}")
+        try:  # same message, the preview then shows below the text
+            return await message.reply_text(text, reply_markup=markup)
+        except Exception as ex:
+            print(f"welcome text failed: {ex}")
+    return await message.reply_video(DEFAULT_WELCOME_VIDEO, caption=caption, reply_markup=markup)
 
 
 # ================================
@@ -147,6 +209,7 @@ async def get_welcome_caption(msg_type, default_text, user, bot, chat=None):
 @app.on_message(filters.command(["start"]) & filters.private & ~BANNED_USERS)
 @LanguageStart
 async def start_pm(client, message: Message, _):
+    
     # --- REACTION START ---
     try:
         await message.react(emoji="😘")
@@ -155,12 +218,14 @@ async def start_pm(client, message: Message, _):
     # --- REACTION END ---
 
     # --- ANIMATION START ---
+    # Step 1 — Send 2 premium emojis from radhamusicbot1_by_TgEmojis_bot
     emoji_splash = await message.reply_text(
         '<emoji id=6219943402952204798>💜</emoji>  <emoji id=5260567255145539253>🥂</emoji>'
     )
     await asyncio.sleep(0.5)
     await emoji_splash.delete()
 
+    # Step 2 — Writing animation
     loading_1 = await message.reply_text(random.choice(GREET))
     await add_served_user(message.from_user.id)
 
@@ -198,7 +263,6 @@ async def start_pm(client, message: Message, _):
             query = str(name).replace("info_", "", 1)
             query = f"https://www.youtube.com/watch?v={query}"
             video_url = query
-
             def _fetch_yt_info():
                 opts = {
                     "quiet": True,
@@ -208,7 +272,6 @@ async def start_pm(client, message: Message, _):
                 }
                 with yt_dlp.YoutubeDL(opts) as ydl:
                     return ydl.extract_info(video_url, download=False) or {}
-
             loop = asyncio.get_event_loop()
             info = await loop.run_in_executor(None, _fetch_yt_info)
             title = info.get("title") or "Unknown"
@@ -231,7 +294,7 @@ async def start_pm(client, message: Message, _):
             link = video_url
             ud = info.get("upload_date") or ""
             if len(ud) == 8:
-                months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+                months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]
                 published = f"{ud[6:]} {months[int(ud[4:6])-1]} {ud[:4]}"
             else:
                 published = ud or "Unknown"
@@ -258,47 +321,27 @@ async def start_pm(client, message: Message, _):
         served_chats = len(await get_served_chats())
         served_users = len(await get_served_users())
         UP, CPU, RAM, DISK = await bot_sys_stats()
-
+        
         # --- GET CUSTOM OR DEFAULT CAPTION ---
         default_caption = _["start_2"].format(
             message.from_user.mention, app.mention, UP, DISK, CPU, RAM, served_users, served_chats
         )
-
+        
         # Checking DB for Custom DM Message
         final_caption = await get_welcome_caption(
-            "welcome_dm",
-            default_caption,
-            message.from_user,
-            await client.get_me(),
+            "welcome_dm", 
+            default_caption, 
+            message.from_user, 
+            await client.get_me()
         )
 
-        # 1. Carousel Media Group (Swipeable images + Welcome Caption)
-        media_group = [
-            InputMediaPhoto(
-                media=pic,
-                caption=final_caption if idx == 0 else None,
-            )
-            for idx, pic in enumerate(YUMI_PICS)
-        ]
-        sent_group = await client.send_media_group(
-            chat_id=message.chat.id,
-            media=media_group,
-        )
-
-        # 2. Turant neeche Inline Buttons wala message (carousel se visually connected)
-        await client.send_message(
-            chat_id=message.chat.id,
-            text="<b>❖ ᴄʜᴏᴏsᴇ ᴀɴ ᴏᴘᴛɪᴏɴ ʙᴇʟᴏᴡ ❖</b>",
-            reply_markup=InlineKeyboardMarkup(out),
-            reply_to_message_id=sent_group[0].id if sent_group else None,
-        )
-
+        await send_welcome(message, final_caption, InlineKeyboardMarkup(out))
+        
         if await is_on_off(2):
             await app.send_message(
                 chat_id=config.LOGGER_ID,
                 text=f"❖ {message.from_user.mention} ᴊᴜsᴛ sᴛᴀʀᴛᴇᴅ ᴛʜᴇ ʙᴏᴛ.\n\n<b>๏ ᴜsᴇʀ ɪᴅ :</b> <code>{message.from_user.id}</code>\n<b>๏ ᴜsᴇʀɴᴀᴍᴇ :</b> @{message.from_user.username}",
             )
-
 
 # ================================
 #        START COMMAND (GROUP)
@@ -312,28 +355,23 @@ async def start_gp(client, message: Message, _):
     except Exception:
         pass
     # --- REACTION END ---
-
+    
     out = start_panel(_)
     uptime = int(time.time() - _boot_)
-
+    
     # --- GET CUSTOM OR DEFAULT CAPTION ---
     default_caption = _["start_1"].format(app.mention, get_readable_time(uptime))
-
+    
     final_caption = await get_welcome_caption(
-        "welcome_group",
-        default_caption,
-        message.from_user,
+        "welcome_group", 
+        default_caption, 
+        message.from_user, 
         await client.get_me(),
-        message.chat,
+        message.chat
     )
 
-    await message.reply_video(
-        "https://files.catbox.moe/zrh3z9.mp4",
-        caption=final_caption,
-        reply_markup=InlineKeyboardMarkup(out),
-    )
+    await send_welcome(message, final_caption, InlineKeyboardMarkup(out))
     return await add_served_chat(message.chat.id)
-
 
 # ================================
 #        NEW MEMBER WELCOME
@@ -365,7 +403,7 @@ async def welcome(client, message: Message):
                     return await app.leave_chat(message.chat.id)
 
                 out = start_panel(_)
-
+                
                 # --- GET CUSTOM OR DEFAULT CAPTION ---
                 default_caption = _["start_3"].format(
                     message.from_user.mention,
@@ -373,20 +411,16 @@ async def welcome(client, message: Message):
                     message.chat.title,
                     app.mention,
                 )
-
+                
                 final_caption = await get_welcome_caption(
-                    "welcome_group",
-                    default_caption,
-                    member,
+                    "welcome_group", 
+                    default_caption, 
+                    member, # Passing the new member object
                     await client.get_me(),
-                    message.chat,
+                    message.chat
                 )
 
-                await message.reply_video(
-                    "https://files.catbox.moe/zrh3z9.mp4",
-                    caption=final_caption,
-                    reply_markup=InlineKeyboardMarkup(out),
-                )
+                await send_welcome(message, final_caption, InlineKeyboardMarkup(out))
                 await add_served_chat(message.chat.id)
                 await message.stop_propagation()
         except Exception as ex:
