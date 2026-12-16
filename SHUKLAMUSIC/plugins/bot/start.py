@@ -5,7 +5,6 @@ import time
 from pyrogram import filters, enums
 from pyrogram.enums import ChatType
 from pyrogram.types import (
-    CallbackQuery,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     InputMediaPhoto,
@@ -56,39 +55,9 @@ YUMI_PICS = [
     "https://d.uguu.se/KwggKBlJ.jpg",
 ]
 
-CAROUSEL_SLIDES = [
-    {
-        "photo": YUMI_PICS[0],
-        "text_suffix": "\n\n⚡ <b>ɪɴsᴛᴀɴᴛ sᴛʀᴇᴀᴍɪɴɢ</b>\n⚡ <b>sᴍᴏᴏᴛʜ ᴘʟᴀʏʙᴀᴄᴋ</b>\n⚡ <b>ᴄʀʏsᴛᴀʟ sᴏᴜɴᴅ | ɴᴏ ʟᴀɢ</b>",
-    },
-    {
-        "photo": YUMI_PICS[1],
-        "text_suffix": "\n\n🎧 <b>ʜɪɢʜ-ǫᴜᴀʟɪᴛʏ ᴍᴜsɪᴄ ᴘʟᴀʏᴇʀ ʙᴏᴛ</b>\n<i>ꜰᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs & ᴄʜᴀɴɴᴇʟs</i>",
-    },
-    {
-        "photo": YUMI_PICS[2],
-        "text_suffix": "\n\n💡 <i>ᴛᴀᴘ ʜᴇʟᴘ ꜰᴏʀ ᴄᴏᴍᴍᴀɴᴅs</i>\n👑 <b>ᴘᴏᴡᴇʀᴇᴅ ʙʏ :</b> <i>sᴀsᴜᴋᴇ</i>",
-    },
-]
-
 GREET = [
     "💞", "🥂", "🔍", "🧪", "🥂", "⚡️", "🔥",
 ]
-
-
-def build_carousel_keyboard(base_panel: InlineKeyboardMarkup, index: int, user_id: int) -> InlineKeyboardMarkup:
-    total = len(CAROUSEL_SLIDES)
-    prev_idx = (index - 1) % total
-    next_idx = (index + 1) % total
-
-    nav_row = [
-        InlineKeyboardButton(text="◀️ Prev", callback_data=f"wcar:{user_id}:{prev_idx}"),
-        InlineKeyboardButton(text=f"{index + 1}/{total}", callback_data=f"wcar_noop:{user_id}"),
-        InlineKeyboardButton(text="Next ▶️", callback_data=f"wcar:{user_id}:{next_idx}"),
-    ]
-
-    existing_rows = list(base_panel.inline_keyboard) if base_panel and base_panel.inline_keyboard else []
-    return InlineKeyboardMarkup([nav_row] + existing_rows)
 
 
 async def delete_sticker_after_delay(message, delay):
@@ -116,6 +85,7 @@ async def set_welcome_msg(client, message):
         )
         return
 
+    # Extract Text (Preserving HTML for Premium Emojis)
     try:
         if message.reply_to_message:
             new_msg = message.reply_to_message.text.html or message.reply_to_message.caption.html
@@ -124,6 +94,7 @@ async def set_welcome_msg(client, message):
     except (IndexError, AttributeError):
         return await message.reply_text("❌ Text extract nahi kar paya. Dobara try karein.")
 
+    # Save to Database
     await welcome_db.update_one(
         {"_id": msg_type},
         {"$set": {"message": new_msg}},
@@ -158,6 +129,7 @@ async def get_welcome_caption(msg_type, default_text, user, bot, chat=None):
 
     if data and "message" in data:
         text = data["message"]
+        # Replace Placeholders
         text = text.replace("{name}", user.first_name)
         text = text.replace("{mention}", user.mention)
         text = text.replace("{username}", f"@{user.username}" if user.username else "No Username")
@@ -300,13 +272,25 @@ async def start_pm(client, message: Message, _):
             await client.get_me(),
         )
 
-        base_markup = InlineKeyboardMarkup(out)
-        slide_caption = f"{final_caption}{CAROUSEL_SLIDES[0]['text_suffix']}"
+        # 1. Carousel Media Group (Swipeable images + Welcome Caption)
+        media_group = [
+            InputMediaPhoto(
+                media=pic,
+                caption=final_caption if idx == 0 else None,
+            )
+            for idx, pic in enumerate(YUMI_PICS)
+        ]
+        sent_group = await client.send_media_group(
+            chat_id=message.chat.id,
+            media=media_group,
+        )
 
-        await message.reply_photo(
-            photo=CAROUSEL_SLIDES[0]["photo"],
-            caption=slide_caption,
-            reply_markup=build_carousel_keyboard(base_markup, 0, message.from_user.id),
+        # 2. Turant neeche Inline Buttons wala message (carousel se visually connected)
+        await client.send_message(
+            chat_id=message.chat.id,
+            text="<b>❖ ᴄʜᴏᴏsᴇ ᴀɴ ᴏᴘᴛɪᴏɴ ʙᴇʟᴏᴡ ❖</b>",
+            reply_markup=InlineKeyboardMarkup(out),
+            reply_to_message_id=sent_group[0].id if sent_group else None,
         )
 
         if await is_on_off(2):
@@ -314,53 +298,6 @@ async def start_pm(client, message: Message, _):
                 chat_id=config.LOGGER_ID,
                 text=f"❖ {message.from_user.mention} ᴊᴜsᴛ sᴛᴀʀᴛᴇᴅ ᴛʜᴇ ʙᴏᴛ.\n\n<b>๏ ᴜsᴇʀ ɪᴅ :</b> <code>{message.from_user.id}</code>\n<b>๏ ᴜsᴇʀɴᴀᴍᴇ :</b> @{message.from_user.username}",
             )
-
-
-# ================================
-#   CAROUSEL CALLBACK HANDLERS
-# ================================
-@app.on_callback_query(filters.regex(r"^wcar:(\d+):(\d+)$"))
-async def welcome_carousel_cb(client, callback: CallbackQuery):
-    owner_id = int(callback.matches[0].group(1))
-    idx = int(callback.matches[0].group(2))
-
-    if callback.from_user.id != owner_id:
-        return await callback.answer("Yeh buttons sirf aapke apni start menu ke liye hain!", show_alert=True)
-
-    language = await get_lang(callback.message.chat.id)
-    _ = get_string(language)
-    out = private_panel(_)
-    served_chats = len(await get_served_chats())
-    served_users = len(await get_served_users())
-    UP, CPU, RAM, DISK = await bot_sys_stats()
-
-    default_caption = _["start_2"].format(
-        callback.from_user.mention, app.mention, UP, DISK, CPU, RAM, served_users, served_chats
-    )
-    final_caption = await get_welcome_caption(
-        "welcome_dm",
-        default_caption,
-        callback.from_user,
-        await client.get_me(),
-    )
-
-    slide = CAROUSEL_SLIDES[idx % len(CAROUSEL_SLIDES)]
-    new_caption = f"{final_caption}{slide['text_suffix']}"
-
-    try:
-        await callback.message.edit_media(
-            media=InputMediaPhoto(media=slide["photo"], caption=new_caption),
-            reply_markup=build_carousel_keyboard(InlineKeyboardMarkup(out), idx, owner_id),
-        )
-    except Exception:
-        pass
-
-    await callback.answer()
-
-
-@app.on_callback_query(filters.regex(r"^wcar_noop:(\d+)$"))
-async def welcome_carousel_noop(client, callback: CallbackQuery):
-    await callback.answer()
 
 
 # ================================
