@@ -5,10 +5,10 @@ import time
 from pyrogram import filters, enums
 from pyrogram.enums import ChatType
 from pyrogram.types import (
+    CallbackQuery,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     InputMediaPhoto,
-    InputMediaVideo,
     Message,
 )
 import yt_dlp
@@ -48,35 +48,57 @@ from strings import get_string
 # ================================
 #        DATABASE SETUP
 # ================================
-welcome_db = db.welcome_config 
+welcome_db = db.welcome_config
 
 YUMI_PICS = [
-"https://n.uguu.se/DlpFAoxS.jpg",
-"https://d.uguu.se/jtBiNkmc.jpg",
-"https://d.uguu.se/KwggKBlJ.jpg",  
-
+    "https://n.uguu.se/DlpFAoxS.jpg",
+    "https://d.uguu.se/jtBiNkmc.jpg",
+    "https://d.uguu.se/KwggKBlJ.jpg",
 ]
 
-# DM /start par video ke saath carousel (album) me ye 2 images bhi dikhengi.
-# <<< YAHAN APNI 2 IMAGES KE LINK DAAL DO >>>
-WELCOME_HERO_VIDEO = "https://files.catbox.moe/zrh3z9.mp4"
-WELCOME_CAROUSEL_IMAGES = [
-    "https://files.catbox.moe/86tdoh.jpg",
-    "https://files.catbox.moe/an9by0.jpg",
+CAROUSEL_SLIDES = [
+    {
+        "photo": YUMI_PICS[0],
+        "text_suffix": "\n\n⚡ <b>ɪɴsᴛᴀɴᴛ sᴛʀᴇᴀᴍɪɴɢ</b>\n⚡ <b>sᴍᴏᴏᴛʜ ᴘʟᴀʏʙᴀᴄᴋ</b>\n⚡ <b>ᴄʀʏsᴛᴀʟ sᴏᴜɴᴅ | ɴᴏ ʟᴀɢ</b>",
+    },
+    {
+        "photo": YUMI_PICS[1],
+        "text_suffix": "\n\n🎧 <b>ʜɪɢʜ-ǫᴜᴀʟɪᴛʏ ᴍᴜsɪᴄ ᴘʟᴀʏᴇʀ ʙᴏᴛ</b>\n<i>ꜰᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs & ᴄʜᴀɴɴᴇʟs</i>",
+    },
+    {
+        "photo": YUMI_PICS[2],
+        "text_suffix": "\n\n💡 <i>ᴛᴀᴘ ʜᴇʟᴘ ꜰᴏʀ ᴄᴏᴍᴍᴀɴᴅs</i>\n👑 <b>ᴘᴏᴡᴇʀᴇᴅ ʙʏ :</b> <i>sᴀsᴜᴋᴇ</i>",
+    },
 ]
 
 GREET = [
     "💞", "🥂", "🔍", "🧪", "🥂", "⚡️", "🔥",
 ]
 
+
+def build_carousel_keyboard(base_panel: InlineKeyboardMarkup, index: int, user_id: int) -> InlineKeyboardMarkup:
+    total = len(CAROUSEL_SLIDES)
+    prev_idx = (index - 1) % total
+    next_idx = (index + 1) % total
+
+    nav_row = [
+        InlineKeyboardButton(text="◀️ Prev", callback_data=f"wcar:{user_id}:{prev_idx}"),
+        InlineKeyboardButton(text=f"{index + 1}/{total}", callback_data=f"wcar_noop:{user_id}"),
+        InlineKeyboardButton(text="Next ▶️", callback_data=f"wcar:{user_id}:{next_idx}"),
+    ]
+
+    existing_rows = list(base_panel.inline_keyboard) if base_panel and base_panel.inline_keyboard else []
+    return InlineKeyboardMarkup([nav_row] + existing_rows)
+
+
 async def delete_sticker_after_delay(message, delay):
     await asyncio.sleep(delay)
     await message.delete()
 
+
 # ================================
 #      SET WELCOME COMMANDS
 # ================================
-# Yahan maine filter change karke aapki ID laga di hai (Ping jaisa)
 @app.on_message(filters.command(["setwelcome_dm", "setwelcome_grp"]) & filters.user(7553434931))
 async def set_welcome_msg(client, message):
     cmd = message.command[0].lower()
@@ -94,22 +116,20 @@ async def set_welcome_msg(client, message):
         )
         return
 
-    # Extract Text (Preserving HTML for Premium Emojis)
     try:
         if message.reply_to_message:
             new_msg = message.reply_to_message.text.html or message.reply_to_message.caption.html
         else:
             new_msg = message.text.html.split(None, 1)[1]
     except (IndexError, AttributeError):
-         return await message.reply_text("❌ Text extract nahi kar paya. Dobara try karein.")
+        return await message.reply_text("❌ Text extract nahi kar paya. Dobara try karein.")
 
-    # Save to Database
     await welcome_db.update_one(
         {"_id": msg_type},
         {"$set": {"message": new_msg}},
         upsert=True
     )
-    
+
     await message.reply_text(f"✅ <b>{msg_type.replace('_', ' ').upper()} message has been set!</b>")
 
 
@@ -131,13 +151,13 @@ async def reset_welcome_msg(client, message):
             "<i>Already using the default message.</i>"
         )
 
+
 # Helper to get welcome text
 async def get_welcome_caption(msg_type, default_text, user, bot, chat=None):
     data = await welcome_db.find_one({"_id": msg_type})
-    
+
     if data and "message" in data:
         text = data["message"]
-        # Replace Placeholders
         text = text.replace("{name}", user.first_name)
         text = text.replace("{mention}", user.mention)
         text = text.replace("{username}", f"@{user.username}" if user.username else "No Username")
@@ -145,8 +165,9 @@ async def get_welcome_caption(msg_type, default_text, user, bot, chat=None):
         if chat:
             text = text.replace("{chat_name}", chat.title)
         return text
-    
+
     return default_text
+
 
 # ================================
 #        START COMMAND (DM)
@@ -154,7 +175,6 @@ async def get_welcome_caption(msg_type, default_text, user, bot, chat=None):
 @app.on_message(filters.command(["start"]) & filters.private & ~BANNED_USERS)
 @LanguageStart
 async def start_pm(client, message: Message, _):
-    
     # --- REACTION START ---
     try:
         await message.react(emoji="😘")
@@ -163,14 +183,12 @@ async def start_pm(client, message: Message, _):
     # --- REACTION END ---
 
     # --- ANIMATION START ---
-    # Step 1 — Send 2 premium emojis from radhamusicbot1_by_TgEmojis_bot
     emoji_splash = await message.reply_text(
         '<emoji id=6219943402952204798>💜</emoji>  <emoji id=5260567255145539253>🥂</emoji>'
     )
     await asyncio.sleep(0.5)
     await emoji_splash.delete()
 
-    # Step 2 — Writing animation
     loading_1 = await message.reply_text(random.choice(GREET))
     await add_served_user(message.from_user.id)
 
@@ -208,6 +226,7 @@ async def start_pm(client, message: Message, _):
             query = str(name).replace("info_", "", 1)
             query = f"https://www.youtube.com/watch?v={query}"
             video_url = query
+
             def _fetch_yt_info():
                 opts = {
                     "quiet": True,
@@ -217,6 +236,7 @@ async def start_pm(client, message: Message, _):
                 }
                 with yt_dlp.YoutubeDL(opts) as ydl:
                     return ydl.extract_info(video_url, download=False) or {}
+
             loop = asyncio.get_event_loop()
             info = await loop.run_in_executor(None, _fetch_yt_info)
             title = info.get("title") or "Unknown"
@@ -239,7 +259,7 @@ async def start_pm(client, message: Message, _):
             link = video_url
             ud = info.get("upload_date") or ""
             if len(ud) == 8:
-                months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]
+                months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
                 published = f"{ud[6:]} {months[int(ud[4:6])-1]} {ud[:4]}"
             else:
                 published = ud or "Unknown"
@@ -266,40 +286,27 @@ async def start_pm(client, message: Message, _):
         served_chats = len(await get_served_chats())
         served_users = len(await get_served_users())
         UP, CPU, RAM, DISK = await bot_sys_stats()
-        
+
         # --- GET CUSTOM OR DEFAULT CAPTION ---
         default_caption = _["start_2"].format(
             message.from_user.mention, app.mention, UP, DISK, CPU, RAM, served_users, served_chats
         )
-        
+
         # Checking DB for Custom DM Message
         final_caption = await get_welcome_caption(
-            "welcome_dm", 
-            default_caption, 
-            message.from_user, 
-            await client.get_me()
+            "welcome_dm",
+            default_caption,
+            message.from_user,
+            await client.get_me(),
         )
 
-        # Message 1: carousel (album) — hero video + 2 images, swipeable dots jaisa
-        # Felix-wale channel me dikha tha. Telegram albums par caption/buttons nahi
-        # lagte, isliye ye message bilkul plain jaata hai.
-        try:
-            await client.send_media_group(
-                chat_id=message.chat.id,
-                media=[
-                    InputMediaVideo(WELCOME_HERO_VIDEO),
-                    *[InputMediaPhoto(img) for img in WELCOME_CAROUSEL_IMAGES],
-                ],
-            )
-        except Exception as ex:
-            print(f"welcome carousel failed: {ex}")
+        base_markup = InlineKeyboardMarkup(out)
+        slide_caption = f"{final_caption}{CAROUSEL_SLIDES[0]['text_suffix']}"
 
-        # Message 2: wahi purana caption + buttons (ab text message ke roop me,
-        # kyunki video upar album me ja chuka hai)
-        await message.reply_text(
-            final_caption,
-            reply_markup=InlineKeyboardMarkup(out),
-            disable_web_page_preview=True,
+        await message.reply_photo(
+            photo=CAROUSEL_SLIDES[0]["photo"],
+            caption=slide_caption,
+            reply_markup=build_carousel_keyboard(base_markup, 0, message.from_user.id),
         )
 
         if await is_on_off(2):
@@ -307,6 +314,54 @@ async def start_pm(client, message: Message, _):
                 chat_id=config.LOGGER_ID,
                 text=f"❖ {message.from_user.mention} ᴊᴜsᴛ sᴛᴀʀᴛᴇᴅ ᴛʜᴇ ʙᴏᴛ.\n\n<b>๏ ᴜsᴇʀ ɪᴅ :</b> <code>{message.from_user.id}</code>\n<b>๏ ᴜsᴇʀɴᴀᴍᴇ :</b> @{message.from_user.username}",
             )
+
+
+# ================================
+#   CAROUSEL CALLBACK HANDLERS
+# ================================
+@app.on_callback_query(filters.regex(r"^wcar:(\d+):(\d+)$"))
+async def welcome_carousel_cb(client, callback: CallbackQuery):
+    owner_id = int(callback.matches[0].group(1))
+    idx = int(callback.matches[0].group(2))
+
+    if callback.from_user.id != owner_id:
+        return await callback.answer("Yeh buttons sirf aapke apni start menu ke liye hain!", show_alert=True)
+
+    language = await get_lang(callback.message.chat.id)
+    _ = get_string(language)
+    out = private_panel(_)
+    served_chats = len(await get_served_chats())
+    served_users = len(await get_served_users())
+    UP, CPU, RAM, DISK = await bot_sys_stats()
+
+    default_caption = _["start_2"].format(
+        callback.from_user.mention, app.mention, UP, DISK, CPU, RAM, served_users, served_chats
+    )
+    final_caption = await get_welcome_caption(
+        "welcome_dm",
+        default_caption,
+        callback.from_user,
+        await client.get_me(),
+    )
+
+    slide = CAROUSEL_SLIDES[idx % len(CAROUSEL_SLIDES)]
+    new_caption = f"{final_caption}{slide['text_suffix']}"
+
+    try:
+        await callback.message.edit_media(
+            media=InputMediaPhoto(media=slide["photo"], caption=new_caption),
+            reply_markup=build_carousel_keyboard(InlineKeyboardMarkup(out), idx, owner_id),
+        )
+    except Exception:
+        pass
+
+    await callback.answer()
+
+
+@app.on_callback_query(filters.regex(r"^wcar_noop:(\d+)$"))
+async def welcome_carousel_noop(client, callback: CallbackQuery):
+    await callback.answer()
+
 
 # ================================
 #        START COMMAND (GROUP)
@@ -320,19 +375,19 @@ async def start_gp(client, message: Message, _):
     except Exception:
         pass
     # --- REACTION END ---
-    
+
     out = start_panel(_)
     uptime = int(time.time() - _boot_)
-    
+
     # --- GET CUSTOM OR DEFAULT CAPTION ---
     default_caption = _["start_1"].format(app.mention, get_readable_time(uptime))
-    
+
     final_caption = await get_welcome_caption(
-        "welcome_group", 
-        default_caption, 
-        message.from_user, 
+        "welcome_group",
+        default_caption,
+        message.from_user,
         await client.get_me(),
-        message.chat
+        message.chat,
     )
 
     await message.reply_video(
@@ -341,6 +396,7 @@ async def start_gp(client, message: Message, _):
         reply_markup=InlineKeyboardMarkup(out),
     )
     return await add_served_chat(message.chat.id)
+
 
 # ================================
 #        NEW MEMBER WELCOME
@@ -372,7 +428,7 @@ async def welcome(client, message: Message):
                     return await app.leave_chat(message.chat.id)
 
                 out = start_panel(_)
-                
+
                 # --- GET CUSTOM OR DEFAULT CAPTION ---
                 default_caption = _["start_3"].format(
                     message.from_user.mention,
@@ -380,13 +436,13 @@ async def welcome(client, message: Message):
                     message.chat.title,
                     app.mention,
                 )
-                
+
                 final_caption = await get_welcome_caption(
-                    "welcome_group", 
-                    default_caption, 
-                    member, # Passing the new member object
+                    "welcome_group",
+                    default_caption,
+                    member,
                     await client.get_me(),
-                    message.chat
+                    message.chat,
                 )
 
                 await message.reply_video(
