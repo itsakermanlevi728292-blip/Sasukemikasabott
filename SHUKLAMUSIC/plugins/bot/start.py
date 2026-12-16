@@ -50,9 +50,9 @@ from strings import get_string
 welcome_db = db.welcome_config
 
 YUMI_PICS = [
-    "https://n.uguu.se/DlpFAoxS.jpg",
-    "https://d.uguu.se/jtBiNkmc.jpg",
-    "https://d.uguu.se/KwggKBlJ.jpg",
+    "https://files.catbox.moe/shthm8.jpg",
+    "https://files.catbox.moe/3g001b.jpg",
+    "https://files.catbox.moe/rib6ip.jpg",
 ]
 
 GREET = [
