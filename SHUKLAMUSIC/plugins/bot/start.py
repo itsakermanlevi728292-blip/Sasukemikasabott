@@ -61,7 +61,7 @@ GREET = [
 #   SLIDESHOW WELCOME (RICH MSG)
 # ================================
 # 1 video + 2 images, teeno pe spoiler. Image ke permanent direct links daalo.
-WELCOME_VIDEO = "https://files.catbox.moe/0lz6ue.mp4"
+WELCOME_VIDEO = "https://files.catbox.moe/zrh3z9.mp4"
 WELCOME_IMAGE_1 = "https://files.catbox.moe/qebj3e.jpg"
 WELCOME_IMAGE_2 = "https://files.catbox.moe/kqyq4z.jpg"
 
