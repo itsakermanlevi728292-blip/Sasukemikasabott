@@ -103,9 +103,8 @@ class PlayerMessage:
         self.file_id = _find_photo_id(result["result"])
 
     async def edit_reply_markup(self, reply_markup):
-        data, file_path = self._payload(reply_markup)
-        data["message_id"] = self.id
-        await _call("editMessageText", data, file_path)
+        # Message edit karne pe premium emoji normal ho jaati hai, isliye edit band
+        return
 
     async def delete(self):
         await app.delete_messages(self.chat_id, self.id)
@@ -121,4 +120,3 @@ async def send_player(chat_id, photo, caption, reply_markup):
         return await app.send_photo(
             chat_id, photo=photo, caption=caption, reply_markup=reply_markup
         )
-        
