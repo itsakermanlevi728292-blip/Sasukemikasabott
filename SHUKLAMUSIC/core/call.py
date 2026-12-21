@@ -21,6 +21,7 @@ from pyrogram.types import InlineKeyboardMarkup
 from pytgcalls import PyTgCalls, exceptions, types
 from pytgcalls.pytgcalls_session import PyTgCallsSession
 import config
+from SHUKLAMUSIC.utils.player import send_player
 from SHUKLAMUSIC import LOGGER, YouTube, app
 from SHUKLAMUSIC.misc import db
 from SHUKLAMUSIC.utils.database import (
@@ -342,7 +343,7 @@ class Call(PyTgCalls):
         try:
             img = await gen_thumb(track["vidid"])
             button = stream_markup(_, chat_id)
-            run = await app.send_photo(
+            run = await send_player(
                 chat_id=original_chat_id,
                 photo=img,
                 caption=_["stream_1"].format(
@@ -471,7 +472,7 @@ class Call(PyTgCalls):
                 )
             img = await gen_thumb(videoid)
             button = stream_markup(_, chat_id)
-            run = await app.send_photo(
+            run = await send_player(
                 chat_id=original_chat_id,
                 photo=img,
                 caption=_["stream_1"].format(
@@ -508,7 +509,7 @@ class Call(PyTgCalls):
             img = await gen_thumb(videoid)
             button = stream_markup(_, chat_id)
             await mystic.delete()
-            run = await app.send_photo(
+            run = await send_player(
                 chat_id=original_chat_id,
                 photo=img,
                 caption=_["stream_1"].format(
@@ -532,7 +533,7 @@ class Call(PyTgCalls):
                     text=_["call_6"],
                 )
             button = stream_markup(_, chat_id)
-            run = await app.send_photo(
+            run = await send_player(
                 chat_id=original_chat_id,
                 photo=config.STREAM_IMG_URL,
                 caption=_["stream_2"].format(user),
@@ -551,7 +552,7 @@ class Call(PyTgCalls):
                 )
             if videoid == "telegram":
                 button = stream_markup(_, chat_id)
-                run = await app.send_photo(
+                run = await send_player(
                     chat_id=original_chat_id,
                     photo=(
                         config.TELEGRAM_AUDIO_URL
@@ -567,7 +568,7 @@ class Call(PyTgCalls):
                 db[chat_id][0]["markup"] = "tg"
             elif videoid == "soundcloud":
                 button = stream_markup(_, chat_id)
-                run = await app.send_photo(
+                run = await send_player(
                     chat_id=original_chat_id,
                     photo=config.SOUNCLOUD_IMG_URL,
                     caption=_["stream_1"].format(
@@ -580,7 +581,7 @@ class Call(PyTgCalls):
             else:
                 img = await gen_thumb(videoid)
                 button = stream_markup(_, chat_id)
-                run = await app.send_photo(
+                run = await send_player(
                     chat_id=original_chat_id,
                     photo=img,
                     caption=_["stream_1"].format(
