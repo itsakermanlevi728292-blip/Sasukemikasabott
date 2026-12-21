@@ -18,6 +18,7 @@ from pyrogram.enums import ChatType
 from pyrogram.errors import MessageNotModified
 from pyrogram.types import (
     CallbackQuery,
+    InputMediaPhoto,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     Message,
@@ -51,6 +52,41 @@ from SHUKLAMUSIC.utils.inline.settings import (
 from SHUKLAMUSIC.utils.inline.start import private_panel
 from config import BANNED_USERS, OWNER_ID
 import config
+import aiohttp
+from SHUKLAMUSIC.plugins.bot.start import (
+    WELCOME_IMAGE_1,
+    WELCOME_IMAGE_2,
+    WELCOME_VIDEO,
+    button_to_api,
+    dm_welcome_text,
+    get_welcome_caption,
+    to_rich_html,
+)
+
+# About wali image ka direct link yahan daalo
+ABOUT_IMAGE = "https://files.catbox.moe/your_about_image.jpg"
+
+
+async def edit_rich(message, html_text, buttons):
+    payload = {
+        "chat_id": message.chat.id,
+        "message_id": message.id,
+        "rich_message": {"html": html_text},
+        "reply_markup": {
+            "inline_keyboard": [[button_to_api(b) for b in row] for row in buttons]
+        },
+    }
+    try:
+        url = f"https://api.telegram.org/bot{config.BOT_TOKEN}/editMessageText"
+        async with aiohttp.ClientSession() as session:
+            async with session.post(url, json=payload) as response:
+                result = await response.json()
+        if not result.get("ok"):
+            print(f"Rich edit failed: {result.get('description')}")
+        return bool(result.get("ok"))
+    except Exception as ex:
+        print(f"Rich edit failed: {ex}")
+        return False
 
 
 @app.on_message(
@@ -93,9 +129,23 @@ async def settings_back_markup(client, CallbackQuery: CallbackQuery, _):
         await app.resolve_peer(OWNER_ID)
         OWNER = OWNER_ID
         buttons = private_panel(_)
+        caption = await get_welcome_caption(
+            "welcome_dm",
+            dm_welcome_text(CallbackQuery.from_user.mention, app.name),
+            CallbackQuery.from_user,
+            await client.get_me(),
+        )
+        media = (
+            "<tg-slideshow>"
+            f'<video src="{WELCOME_VIDEO}" tg-spoiler></video>'
+            f'<img src="{WELCOME_IMAGE_1}" tg-spoiler/>'
+            f'<img src="{WELCOME_IMAGE_2}" tg-spoiler/>'
+            "</tg-slideshow>"
+        )
+        if await edit_rich(CallbackQuery.message, media + to_rich_html(caption), buttons):
+            return
         return await CallbackQuery.edit_message_text(
-            _["start_2"].format(CallbackQuery.from_user.mention, app.mention),
-            reply_markup=InlineKeyboardMarkup(buttons),
+            caption, reply_markup=InlineKeyboardMarkup(buttons)
         )
     else:
         buttons = setting_markup(_)
@@ -106,32 +156,43 @@ async def settings_back_markup(client, CallbackQuery: CallbackQuery, _):
 @app.on_callback_query(filters.regex("shiv_Shashank") & ~BANNED_USERS)
 @languageCB
 async def support(client, CallbackQuery, _):
-    await CallbackQuery.edit_message_text(
-        _["ABOUT_1"].format(app.mention),
-        reply_markup=InlineKeyboardMarkup(
-            [
-                [          
-                    InlineKeyboardButton(
-                        text="ʙᴏᴛ-ᴀᴘɪ-ɪɴғᴏ 💌", callback_data="api_status"
-                    )
-                ],
-                [
-                    InlineKeyboardButton(
-                        text="sᴜᴘᴘᴏʀᴛ", url=config.SUPPORT_CHAT
-                    ),
-                    InlineKeyboardButton(
-                        text="ᴜᴘᴅᴀᴛᴇs", url=config.SUPPORT_CHANNEL
-                    ),
+    try:
+        await CallbackQuery.answer()
+    except:
+        pass
+    text = _["ABOUT_1"].format(app.mention)
+    buttons = [
+        [          
+            InlineKeyboardButton(
+                text="ʙᴏᴛ-ᴀᴘɪ-ɪɴғᴏ 💌", callback_data="api_status"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="sᴜᴘᴘᴏʀᴛ", url=config.SUPPORT_CHAT
+            ),
+            InlineKeyboardButton(
+                text="ᴜᴘᴅᴀᴛᴇs", url=config.SUPPORT_CHANNEL
+            ),
 
-                ],
-                [          
-                    InlineKeyboardButton(
-                        text="ʙᴀᴄᴋ", callback_data=f"settingsback_helper"
-                    )
-                ],
-            ]
-        ),
-    )
+        ],
+        [          
+            InlineKeyboardButton(
+                text="ʙᴀᴄᴋ", callback_data=f"settingsback_helper"
+            )
+        ],
+    ]
+    html_text = f'<img src="{ABOUT_IMAGE}"/>' + to_rich_html(text)
+    if await edit_rich(CallbackQuery.message, html_text, buttons):
+        return
+    markup = InlineKeyboardMarkup(buttons)
+    try:
+        await CallbackQuery.edit_message_media(
+            InputMediaPhoto(ABOUT_IMAGE, caption=text), reply_markup=markup
+        )
+    except Exception as ex:
+        print(f"About image failed: {ex}")
+        await CallbackQuery.edit_message_text(text, reply_markup=markup)
 
 
 @app.on_callback_query(filters.regex("^api_status$"))
