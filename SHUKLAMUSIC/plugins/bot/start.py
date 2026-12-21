@@ -96,6 +96,10 @@ def to_rich_html(text):
     # Bina quotes wale links (user.mention) ko quotes me daalta hai
     text = re.sub(r'<a href=([^\s>"\']+)>', r'<a href="\1">', text)
     text = text.replace("<spoiler>", "<tg-spoiler>").replace("</spoiler>", "</tg-spoiler>")
+    # [text](link) wale markdown links ko HTML link banata hai
+    text = re.sub(r'\[([^\[\]\n]+)\]\((https?://[^\s()]+)\)', r'<a href="\2">\1</a>', text)
+    # Boxes ke beech ka extra gap hatata hai
+    text = re.sub(r'(</blockquote>)\s+(?=<blockquote)', r'\1', text)
     text = text.strip().replace("\n", "<br>")
     if "<blockquote" not in text:
         text = f"<blockquote>{text}</blockquote>"
