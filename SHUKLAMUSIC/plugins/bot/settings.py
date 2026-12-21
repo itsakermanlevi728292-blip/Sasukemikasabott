@@ -64,7 +64,7 @@ from SHUKLAMUSIC.plugins.bot.start import (
 )
 
 # About wali image ka direct link yahan daalo
-ABOUT_IMAGE = "https://files.catbox.moe/your_about_image.jpg"
+ABOUT_IMAGE = "https://files.catbox.moe/rn5q8u.jpg"
 
 
 async def edit_rich(message, html_text, buttons):
