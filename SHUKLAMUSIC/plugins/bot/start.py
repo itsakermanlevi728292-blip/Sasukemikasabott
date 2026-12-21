@@ -66,6 +66,29 @@ WELCOME_IMAGE_1 = "https://files.catbox.moe/qebj3e.jpg"
 WELCOME_IMAGE_2 = "https://files.catbox.moe/kqyq4z.jpg"
 
 
+def e(emoji_id, fallback):
+    return f"<emoji id={emoji_id}>{fallback}</emoji>"
+
+
+def dm_welcome_text(user_mention, bot_name):
+    hi = e(5190745930319554349, "✌️")
+    bolt = e(6192478732066757017, "⚡️")
+    return (
+        f"{hi} <b>ʜєʏ</b> {user_mention} {hi}\n\n"
+        f"{e(5965325316304933700, '💘')} <b>ᴡєʟᴄσϻє ᴛσ</b> {html.escape(bot_name)} {e(5258033752721884482, '✨')}\n"
+        "<b>ᴘʀєϻɪᴜϻ | ᴀᴅ-ғʀєє | ᴜʟᴛʀᴧ ꜱϻσσᴛʜ</b>\n\n"
+        f"{e(6327970879942693753, '💘')} <b>ʜɪɢʜ-ǫᴜᴧʟɪᴛʏ ᴍᴜꜱɪᴄ ᴘʟᴧʏєʀ ʙσᴛ\n"
+        "ғσʀ ᴛєʟєɢʀᴧϻ ɢʀσᴜᴘꜱ & ᴄʜᴧηηєʟꜱ</b>\n\n"
+        f"{e(6206438088743329016, '⚡️')} <b>ɪηꜱᴛᴧηᴛ ꜱᴛʀєᴧϻɪηɢ</b>\n"
+        f"{bolt} <b>ꜱϻσσᴛʜ ᴘʟᴧʏʙᴧᴄᴋ</b>\n"
+        f"{bolt} <b>ᴄʀʏꜱᴛᴧʟ ꜱσᴜηᴅ | ησ ʟᴧɢ</b>\n\n"
+        f"{e(5262817744994208381, '➡️')} <b>ᴛᴧᴘ ʜєʟᴘ ғσʀ ᴄσϻϻᴧηᴅꜱ</b>\n\n"
+        f"{e(5458643029348859835, '❣️')} <b>ᴘσᴡєʀєᴅ ʙʏ :</b> "
+        '<a href="tg://user?id=7553434931">ටිαѕυкє</a> ࿐\n\n'
+        "•── ⋅ ⋅ ────── ⋅᯽⋅ ────── ⋅ ⋅ ──•"
+    )
+
+
 def to_rich_html(text):
     # Pyrogram wale tags ko Bot API wale tags me badalta hai
     text = re.sub(r"<emoji id=[\"']?(\d+)[\"']?>(.*?)</emoji>",
@@ -129,6 +152,27 @@ async def send_welcome(message, caption, buttons):
             caption=caption,
             reply_markup=InlineKeyboardMarkup(buttons),
         )
+
+
+def dm_welcome_text(user_mention, bot_mention):
+    def e(emoji_id, fallback):
+        return f'<emoji id="{emoji_id}">{fallback}</emoji>'
+
+    hand = e(5190745930319554349, "✌️")
+    bolt = e(6192478732066757017, "⚡️")
+    return (
+        f"{hand} <b>ʜєʏ</b> {user_mention} {hand}\n\n"
+        f"{e(5965325316304933700, '💘')} <b>ᴡєʟᴄσϻє ᴛσ</b> {bot_mention} {e(5258033752721884482, '✨')}\n"
+        "<b>ᴘʀєϻɪᴜϻ | ᴀᴅ-ғʀєє | ᴜʟᴛʀᴧ ꜱϻσσᴛʜ</b>\n\n"
+        f"{e(6327970879942693753, '💘')} <b>ʜɪɢʜ-ǫᴜᴧʟɪᴛʏ ᴍᴜꜱɪᴄ ᴘʟᴧʏєʀ ʙσᴛ\n"
+        "ғσʀ ᴛєʟєɢʀᴧϻ ɢʀσᴜᴘꜱ & ᴄʜᴧηηєʟꜱ</b>\n\n"
+        f"{e(6206438088743329016, '⚡️')} <b>ɪηꜱᴛᴧηᴛ ꜱᴛʀєᴧϻɪηɢ</b>\n"
+        f"{bolt} <b>ꜱϻσσᴛʜ ᴘʟᴧʏʙᴧᴄᴋ</b>\n"
+        f"{bolt} <b>ᴄʀʏꜱᴛᴧʟ ꜱσᴜηᴅ | ησ ʟᴧɢ</b>\n\n"
+        f"{e(5262817744994208381, '➡️')} <b>ᴛᴧᴘ ʜєʟᴘ ғσʀ ᴄσϻϻᴧηᴅꜱ</b>\n\n"
+        f"{e(5458643029348859835, '❣️')} <b>ᴘσᴡєʀєᴅ ʙʏ : ටිαѕυкє ࿐</b>\n\n"
+        "•── ⋅ ⋅ ────── ⋅᯽⋅ ────── ⋅ ⋅ ──•"
+    )
 
 
 async def delete_sticker_after_delay(message, delay):
@@ -244,11 +288,11 @@ async def start_pm(client, message: Message, _):
     await asyncio.sleep(0.1)
     await loading_1.edit_text("<b>ᴅɪηɢ ᴅᴏηɢ...❤️‍🔥</b>")
     await asyncio.sleep(0.1)
-    await loading_1.edit_text("<b>ᴀʟɪsᴀ</b>")
+    await loading_1.edit_text("<b>sʜɪᴋɪᴍᴏʀɪ</b>")
     await asyncio.sleep(0.1)
-    await loading_1.edit_text("<b>ᴀʟɪsᴀ × </b>")
+    await loading_1.edit_text("<b>sʜɪᴋɪᴍᴏʀɪ × </b>")
     await asyncio.sleep(0.1)
-    await loading_1.edit_text("<b>ᴀʟɪsᴀ × ᴍᴜsɪᴄ ♪</b>")
+    await loading_1.edit_text("<b>sʜɪᴋɪᴍᴏʀɪ × ᴍᴜsɪᴄ ♪</b>")
     await asyncio.sleep(0.1)
     await loading_1.edit_text("<b>sᴛᴧʀᴛed!🥀</b>")
     await asyncio.sleep(0.1)
@@ -326,14 +370,7 @@ async def start_pm(client, message: Message, _):
             )
     else:
         out = private_panel(_)
-        served_chats = len(await get_served_chats())
-        served_users = len(await get_served_users())
-        UP, CPU, RAM, DISK = await bot_sys_stats()
-        
-        # --- GET CUSTOM OR DEFAULT CAPTION ---
-        default_caption = _["start_2"].format(
-            message.from_user.mention, app.mention, UP, DISK, CPU, RAM, served_users, served_chats
-        )
+        default_caption = dm_welcome_text(message.from_user.mention, app.name)
         
         # Checking DB for Custom DM Message
         final_caption = await get_welcome_caption(
