@@ -6,11 +6,8 @@ from pyrogram import filters, enums
 from pyrogram.enums import ChatType
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, Message
 import yt_dlp
-
-try:
-    from pyrogram.types import LinkPreviewOptions
-except ImportError:  # old Pyrogram: no link_preview_options, the old video welcome is used
-    LinkPreviewOptions = None
+import aiohttp
+import re
 
 import config
 from SHUKLAMUSIC import app
@@ -50,15 +47,87 @@ from strings import get_string
 welcome_db = db.welcome_config 
 
 YUMI_PICS = [
-"https://files.catbox.moe/an9by0.jpg",
-"https://files.catbox.moe/n0s0xg.jpg",
-"https://files.catbox.moe/86tdoh.jpg",  
+"https://n.uguu.se/DlpFAoxS.jpg",
+"https://d.uguu.se/jtBiNkmc.jpg",
+"https://d.uguu.se/KwggKBlJ.jpg",  
 
 ]
 
 GREET = [
     "💞", "🥂", "🔍", "🧪", "🥂", "⚡️", "🔥",
 ]
+
+# ================================
+#   SLIDESHOW WELCOME (RICH MSG)
+# ================================
+# 1 video + 2 images, teeno pe spoiler. Image ke permanent direct links daalo.
+WELCOME_VIDEO = "https://files.catbox.moe/0lz6ue.mp4"
+WELCOME_IMAGE_1 = "https://files.catbox.moe/qebj3e.jpg"
+WELCOME_IMAGE_2 = "https://files.catbox.moe/kqyq4z.jpg"
+
+
+def to_rich_html(text):
+    # Pyrogram wale tags ko Bot API wale tags me badalta hai
+    text = re.sub(r"<emoji id=[\"']?(\d+)[\"']?>(.*?)</emoji>",
+                  r'<tg-emoji emoji-id="\1">\2</tg-emoji>', text, flags=re.S)
+    text = text.replace("<spoiler>", "<tg-spoiler>").replace("</spoiler>", "</tg-spoiler>")
+    text = text.strip().replace("\n", "<br>")
+    if "<blockquote" not in text:
+        text = f"<blockquote>{text}</blockquote>"
+    return text
+
+
+def button_to_api(button):
+    data = {"text": button.text}
+    if button.url:
+        data["url"] = button.url
+    elif button.callback_data:
+        cb = button.callback_data
+        data["callback_data"] = cb.decode() if isinstance(cb, bytes) else cb
+    elif getattr(button, "user_id", None):
+        data["url"] = f"tg://user?id={button.user_id}"
+    style = getattr(button, "style", None)
+    if style:
+        name = str(getattr(style, "name", style)).lower()
+        if name in ("primary", "success", "danger"):
+            data["style"] = name
+    icon = getattr(button, "icon_custom_emoji_id", None)
+    if icon:
+        data["icon_custom_emoji_id"] = str(icon)
+    return data
+
+
+async def send_welcome(message, caption, buttons):
+    media = (
+        "<tg-slideshow>"
+        f'<video src="{WELCOME_VIDEO}" tg-spoiler></video>'
+        f'<img src="{WELCOME_IMAGE_1}" tg-spoiler/>'
+        f'<img src="{WELCOME_IMAGE_2}" tg-spoiler/>'
+        "</tg-slideshow>"
+    )
+    payload = {
+        "chat_id": message.chat.id,
+        "rich_message": {"html": media + to_rich_html(caption)},
+        "reply_markup": {
+            "inline_keyboard": [[button_to_api(b) for b in row] for row in buttons]
+        },
+    }
+    try:
+        url = f"https://api.telegram.org/bot{config.BOT_TOKEN}/sendRichMessage"
+        async with aiohttp.ClientSession() as session:
+            async with session.post(url, json=payload) as response:
+                result = await response.json()
+        if not result.get("ok"):
+            raise RuntimeError(result.get("description"))
+    except Exception as ex:
+        # Naya message fail ho to purana video wala bhej do
+        print(f"Rich welcome failed: {ex}")
+        await message.reply_video(
+            WELCOME_VIDEO,
+            caption=caption,
+            reply_markup=InlineKeyboardMarkup(buttons),
+        )
+
 
 async def delete_sticker_after_delay(message, delay):
     await asyncio.sleep(delay)
@@ -133,75 +202,12 @@ async def get_welcome_caption(msg_type, default_text, user, bot, chat=None):
         text = text.replace("{mention}", user.mention)
         text = text.replace("{username}", f"@{user.username}" if user.username else "No Username")
         text = text.replace("{bot_name}", bot.first_name)
+        text = text.replace("{botname}", bot.first_name)
         if chat:
             text = text.replace("{chat_name}", chat.title)
         return text
     
     return default_text
-
-# ================================
-#   WELCOME PICTURES (slideshow)
-# ================================
-# The slideshow with the dots is the link preview of a telegra.ph page that holds
-# your images or videos. The link is saved in the database, so it can be changed
-# any time with /setwelcomepic, without touching the code.
-DEFAULT_WELCOME_VIDEO = "https://files.catbox.moe/zrh3z9.mp4"
-
-
-async def get_preview_url():
-    try:
-        data = await welcome_db.find_one({"_id": "preview_url"})
-    except Exception:
-        return None
-    return data.get("url") if data else None
-
-
-@app.on_message(filters.command(["setwelcomepic"]) & filters.user([7553434931, config.OWNER_ID]))
-async def set_welcome_pic(client, message):
-    """/setwelcomepic https://telegra.ph/your-page"""
-    if len(message.command) < 2 or not message.command[1].startswith("http"):
-        return await message.reply_text(
-            "❌ <b>Usage:</b>\n<code>/setwelcomepic https://telegra.ph/your-page</code>\n\n"
-            "Make a page on telegra.ph with your images or videos and send me its link."
-        )
-    await welcome_db.update_one(
-        {"_id": "preview_url"}, {"$set": {"url": message.command[1]}}, upsert=True
-    )
-    await message.reply_text("✅ <b>Welcome pictures saved.</b> Send /start to see them.")
-
-
-@app.on_message(filters.command(["clearwelcomepic"]) & filters.user([7553434931, config.OWNER_ID]))
-async def clear_welcome_pic(client, message):
-    await welcome_db.delete_one({"_id": "preview_url"})
-    await message.reply_text("🗑 <b>Welcome pictures removed.</b> The old welcome video is used again.")
-
-
-async def send_welcome(message, caption, markup):
-    """Sends the welcome message. With a pictures link set: a text message with the
-    slideshow above it and the buttons below. Otherwise: the old video message."""
-    url = await get_preview_url()
-    if url:
-        hidden_link = f'<a href="{html.escape(url, quote=True)}">\u200b</a>'
-        text = hidden_link + caption
-        try:
-            if LinkPreviewOptions is not None:
-                return await message.reply_text(
-                    text,
-                    reply_markup=markup,
-                    link_preview_options=LinkPreviewOptions(
-                        url=url, show_above_text=True, prefer_large_media=True
-                    ),
-                )
-        except TypeError:
-            pass  # this Pyrogram does not know link_preview_options
-        except Exception as ex:
-            print(f"welcome preview failed: {ex}")
-        try:  # same message, the preview then shows below the text
-            return await message.reply_text(text, reply_markup=markup)
-        except Exception as ex:
-            print(f"welcome text failed: {ex}")
-    return await message.reply_video(DEFAULT_WELCOME_VIDEO, caption=caption, reply_markup=markup)
-
 
 # ================================
 #        START COMMAND (DM)
@@ -220,7 +226,7 @@ async def start_pm(client, message: Message, _):
     # --- ANIMATION START ---
     # Step 1 — Send 2 premium emojis from radhamusicbot1_by_TgEmojis_bot
     emoji_splash = await message.reply_text(
-        '<emoji id=6219943402952204798>💜</emoji>  <emoji id=5260567255145539253>🥂</emoji>'
+        '<emoji id=5857427272448876539>🤩</emoji>  <emoji id=5854711294044677474>🤩</emoji>'
     )
     await asyncio.sleep(0.5)
     await emoji_splash.delete()
@@ -236,11 +242,11 @@ async def start_pm(client, message: Message, _):
     await asyncio.sleep(0.1)
     await loading_1.edit_text("<b>ᴅɪηɢ ᴅᴏηɢ...❤️‍🔥</b>")
     await asyncio.sleep(0.1)
-    await loading_1.edit_text("<b>sʜɪᴋɪᴍᴏʀɪ</b>")
+    await loading_1.edit_text("<b>ᴀʟɪsᴀ</b>")
     await asyncio.sleep(0.1)
-    await loading_1.edit_text("<b>sʜɪᴋɪᴍᴏʀɪ × </b>")
+    await loading_1.edit_text("<b>ᴀʟɪsᴀ × </b>")
     await asyncio.sleep(0.1)
-    await loading_1.edit_text("<b>sʜɪᴋɪᴍᴏʀɪ × ᴍᴜsɪᴄ ♪</b>")
+    await loading_1.edit_text("<b>ᴀʟɪsᴀ × ᴍᴜsɪᴄ ♪</b>")
     await asyncio.sleep(0.1)
     await loading_1.edit_text("<b>sᴛᴧʀᴛed!🥀</b>")
     await asyncio.sleep(0.1)
@@ -252,7 +258,7 @@ async def start_pm(client, message: Message, _):
         if name[0:4] == "help":
             keyboard = help_pannel(_)
             await message.reply_video(
-                "https://n.uguu.se/DlpFAoxS.jpg",
+                "https://files.catbox.moe/0lz6ue.mp4",
                 caption=_["help_1"].format(config.SUPPORT_CHAT),
                 reply_markup=keyboard,
             )
@@ -335,7 +341,7 @@ async def start_pm(client, message: Message, _):
             await client.get_me()
         )
 
-        await send_welcome(message, final_caption, InlineKeyboardMarkup(out))
+        await send_welcome(message, final_caption, out)
         
         if await is_on_off(2):
             await app.send_message(
@@ -370,7 +376,7 @@ async def start_gp(client, message: Message, _):
         message.chat
     )
 
-    await send_welcome(message, final_caption, InlineKeyboardMarkup(out))
+    await send_welcome(message, final_caption, out)
     return await add_served_chat(message.chat.id)
 
 # ================================
@@ -420,7 +426,7 @@ async def welcome(client, message: Message):
                     message.chat
                 )
 
-                await send_welcome(message, final_caption, InlineKeyboardMarkup(out))
+                await send_welcome(message, final_caption, out)
                 await add_served_chat(message.chat.id)
                 await message.stop_propagation()
         except Exception as ex:
