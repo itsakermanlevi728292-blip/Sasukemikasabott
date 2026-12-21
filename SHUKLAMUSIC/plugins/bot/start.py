@@ -70,6 +70,8 @@ def to_rich_html(text):
     # Pyrogram wale tags ko Bot API wale tags me badalta hai
     text = re.sub(r"<emoji id=[\"']?(\d+)[\"']?>(.*?)</emoji>",
                   r'<tg-emoji emoji-id="\1">\2</tg-emoji>', text, flags=re.S)
+    # Bina quotes wale links (user.mention) ko quotes me daalta hai
+    text = re.sub(r'<a href=([^\s>"\']+)>', r'<a href="\1">', text)
     text = text.replace("<spoiler>", "<tg-spoiler>").replace("</spoiler>", "</tg-spoiler>")
     text = text.strip().replace("\n", "<br>")
     if "<blockquote" not in text:
