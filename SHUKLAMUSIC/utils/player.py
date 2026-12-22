@@ -88,7 +88,7 @@ class PlayerMessage:
         else:
             source = html.escape(str(self.photo))
         rich["html"] = (
-            f'<img src="{source}"/>'
+            f'<img src="{source}" tg-spoiler/>'
             f"<p>{_text_to_html(self.caption)}</p>"
             f"{_buttons_to_html(markup)}"
         )
@@ -118,5 +118,6 @@ async def send_player(chat_id, photo, caption, reply_markup):
     except Exception as ex:
         print(f"Rich player failed: {ex}")
         return await app.send_photo(
-            chat_id, photo=photo, caption=caption, reply_markup=reply_markup
+            chat_id, photo=photo, caption=caption, reply_markup=reply_markup,
+            has_spoiler=True,
         )
