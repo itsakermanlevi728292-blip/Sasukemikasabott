@@ -77,14 +77,22 @@ def find_circles(path):
 # ---------------- helpers ----------------
 def clean_title(title):
     """Sirf song ka naam: | - ( ) [ ] ke baad ka hissa aur 'official video' hata deta hai"""
-    t = re.split(r"\s[|\-–—]\s|\|", title)[0]
+    t = re.split(r"\s[|\-–—]\s|\||\.{2,}|…", title)[0]
     t = re.sub(r"[\(\[\{].*?[\)\]\}]", "", t)
     t = re.sub(
         r"\b(official|video|audio|lyrical|lyrics|full song|song|hd|4k|music video)\b",
         "", t, flags=re.I,
     )
     t = re.sub(r"\s+", " ", t).strip(" -–—|:")
-    return t or title.strip()
+    t = t or title.strip()
+    words = t.split()
+    if len(words) > 5 or len(t) > 32:
+        t = ""
+        for w in words[:5]:
+            if len(t) + len(w) + 1 > 32:
+                break
+            t = f"{t} {w}".strip()
+    return t or title.strip()[:32]
 
 
 def _font(size):
@@ -99,10 +107,25 @@ def _font(size):
     return ImageFont.load_default()
 
 
-def _circle_photo(img, cx, cy, r, canvas):
-    r = r + 5  # frame ke kinare chhupane ke liye
-    d = r * 2
+def _trim_bars(img):
+    """YouTube thumbnail ki upar-neeche / side ki kali patti hatata hai"""
     img = img.convert("RGB")
+    a = np.asarray(img.convert("L")).astype(int)
+    rows = np.where(a.mean(axis=1) > 14)[0]
+    cols = np.where(a.mean(axis=0) > 14)[0]
+    if len(rows) < 10 or len(cols) < 10:
+        return img
+    t, b, l, rr = rows[0], rows[-1] + 1, cols[0], cols[-1] + 1
+    if (t < img.height * 0.3 and img.height - b < img.height * 0.3
+            and l < img.width * 0.3 and img.width - rr < img.width * 0.3):
+        return img.crop((l, t, rr, b))
+    return img
+
+
+def _circle_photo(img, cx, cy, r, canvas):
+    r = r + 10  # frame ke kinare chhupane ke liye
+    d = r * 2
+    img = _trim_bars(img)
     side = min(img.size)
     left, top = (img.width - side) // 2, (img.height - side) // 2
     img = img.crop((left, top, left + side, top + side)).resize((d, d), Image.LANCZOS)
@@ -131,7 +154,7 @@ def compose(template_path, song_img, user_img, title):
     gd = ImageDraw.Draw(grad)
     top = int(H * 0.70)
     for y in range(top, H):
-        a = min(252, int(420 * (y - top) / (H - top)))
+        a = min(255, int(560 * (y - top) / (H - top)))
         gd.line((0, y, W, y), fill=(2, 6, 20, a))
     base = Image.alpha_composite(base.convert("RGBA"), grad)
 
