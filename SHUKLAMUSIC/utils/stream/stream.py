@@ -25,7 +25,7 @@ from SHUKLAMUSIC.utils.exceptions import AssistantErr
 from SHUKLAMUSIC.utils.inline import aq_markup, close_markup, stream_markup
 from SHUKLAMUSIC.utils.pastebin import SHUKLABin
 from SHUKLAMUSIC.utils.stream.queue import put_queue, put_queue_index
-from SHUKLAMUSIC.utils.thumbnails import get_thumb
+from SHUKLAMUSIC.utils.thumbnails import get_thumb, register_requester
 
 
 async def stream(
@@ -66,6 +66,7 @@ async def stream(
             if duration_sec > config.DURATION_LIMIT:
                 continue
             if await is_active_chat(chat_id):
+                register_requester(vidid, user_id)
                 await put_queue(
                     chat_id,
                     original_chat_id,
@@ -98,6 +99,7 @@ async def stream(
                     video=status,
                     image=thumbnail,
                 )
+                register_requester(vidid, user_id)
                 await put_queue(
                     chat_id,
                     original_chat_id,
@@ -156,6 +158,7 @@ async def stream(
         except:
             raise AssistantErr(_["play_14"])
         if await is_active_chat(chat_id):
+            register_requester(vidid, user_id)
             await put_queue(
                 chat_id,
                 original_chat_id,
@@ -184,6 +187,7 @@ async def stream(
                 video=status,
                 image=thumbnail,
             )
+            register_requester(vidid, user_id)
             await put_queue(
                 chat_id,
                 original_chat_id,
@@ -321,6 +325,7 @@ async def stream(
         duration_min = "Live Track"
         status = True if video else None
         if await is_active_chat(chat_id):
+            register_requester(vidid, user_id)
             await put_queue(
                 chat_id,
                 original_chat_id,
@@ -352,6 +357,7 @@ async def stream(
                 video=status,
                 image=thumbnail if thumbnail else None,
             )
+            register_requester(vidid, user_id)
             await put_queue(
                 chat_id,
                 original_chat_id,
