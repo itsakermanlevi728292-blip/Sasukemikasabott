@@ -1,8 +1,10 @@
+import asyncio
 import glob
 import io
 import os
 import random
 import re
+import time
 from collections import deque
 
 import aiohttp
@@ -37,11 +39,25 @@ def register_requester(videoid, user_id):
     REQUESTERS[videoid] = user_id
 
 
+# ---------------- template cache ----------------
+_TEMPLATES = {}
+
+
+def load_template(path):
+    """Template ek baar khulta hai, 1280px tak chhota hota hai aur memory me rehta hai"""
+    if path not in _TEMPLATES:
+        img = Image.open(path).convert("RGB")
+        if img.width > 1280:
+            img = img.resize((1280, int(img.height * 1280 / img.width)), Image.LANCZOS)
+        _TEMPLATES[path] = img
+    return _TEMPLATES[path].copy()
+
+
 # ---------------- template ke gol frames dhundhna ----------------
 def find_circles(path):
     if path in _CIRCLES:
         return _CIRCLES[path]
-    img = Image.open(path).convert("RGB")
+    img = load_template(path)
     W, H = img.size
     s = 4
     small = np.asarray(img.resize((W // s, H // s), Image.BILINEAR)).astype(int)
@@ -162,7 +178,7 @@ def _accent(base, cx, cy, r):
 
 
 def compose(template_path, song_img, user_img, title):
-    base = Image.open(template_path).convert("RGB")
+    base = load_template(template_path)
     W, H = base.size
     circles = find_circles(template_path)
     if len(circles) < 2:
@@ -202,7 +218,8 @@ def compose(template_path, song_img, user_img, title):
 
 # ---------------- network ----------------
 async def _download(url):
-    async with aiohttp.ClientSession() as session:
+    timeout = aiohttp.ClientTimeout(total=8)
+    async with aiohttp.ClientSession(timeout=timeout) as session:
         async with session.get(url) as resp:
             if resp.status == 200:
                 return Image.open(io.BytesIO(await resp.read()))
@@ -211,10 +228,12 @@ async def _download(url):
 
 async def _user_photo(user_id):
     try:
-        user = await app.get_users(user_id)
+        user = await asyncio.wait_for(app.get_users(user_id), 8)
         name = user.first_name
         if user.photo:
-            path = await app.download_media(user.photo.big_file_id, file_name=f"{CACHE}/u{user_id}.jpg")
+            path = await asyncio.wait_for(
+                app.download_media(user.photo.big_file_id, file_name=f"{CACHE}/u{user_id}.jpg"), 8
+            )
             return Image.open(path), name
         return _letter_avatar(name), name
     except Exception:
@@ -228,14 +247,24 @@ async def get_thumb(videoid):
     if os.path.isfile(out):
         return out
 
-    title, song_img = "Unknown", None
-    try:
-        results = VideosSearch(f"https://www.youtube.com/watch?v={videoid}", limit=1)
-        for r in (await results.next())["result"]:
-            title = r["title"]
-            song_img = await _download(r["thumbnails"][0]["url"].split("?")[0])
-    except Exception:
-        pass
+    t0 = time.time()
+
+    async def song_info():
+        try:
+            results = VideosSearch(f"https://www.youtube.com/watch?v={videoid}", limit=1)
+            for r in (await asyncio.wait_for(results.next(), 8))["result"]:
+                return r["title"], await _download(r["thumbnails"][0]["url"].split("?")[0])
+        except Exception:
+            pass
+        return "Unknown", None
+
+    async def user_info():
+        if not user_id:
+            return _letter_avatar("♪"), ""
+        return await _user_photo(user_id)
+
+    # dono kaam ek saath (pehle ek ke baad ek hote the)
+    (title, song_img), (user_img, _) = await asyncio.gather(song_info(), user_info())
     if song_img is None:
         for q in ("maxresdefault", "hqdefault"):
             try:
@@ -262,13 +291,17 @@ async def get_thumb(videoid):
     templates = [p for p in dict.fromkeys(templates) if os.path.getsize(p) > 5000]
     if not templates:
         return fallback
-    user_img = (await _user_photo(user_id))[0] if user_id else _letter_avatar("♪")
     random.shuffle(templates)
+    loop = asyncio.get_running_loop()
     for path in templates:
         try:
-            result = compose(path, song_img, user_img, clean_title(title))
+            # bhaari kaam alag thread me, taaki bot na atke
+            result = await loop.run_in_executor(
+                None, compose, path, song_img, user_img, clean_title(title)
+            )
             if result:
-                result.save(out, quality=92)
+                result.save(out, quality=90)
+                print(f"Thumbnail ready in {time.time() - t0:.1f}s")
                 return out
         except Exception as ex:
             print(f"Thumbnail template failed ({path}): {ex}")
