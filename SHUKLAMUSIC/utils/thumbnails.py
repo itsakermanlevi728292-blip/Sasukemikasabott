@@ -149,17 +149,10 @@ def compose(template_path, song_img, user_img, title):
     if len(circles) < 2:
         return None
     (tx, ty, tr), (ux, uy, ur) = circles[0], circles[-1]  # upar = song, neeche = user
-    # neeche dark gradient + title (purana text isse dhak jaata hai)
-    grad = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    gd = ImageDraw.Draw(grad)
-    top = int(H * 0.70)
-    for y in range(top, H):
-        a = min(255, int(560 * (y - top) / (H - top)))
-        gd.line((0, y, W, y), fill=(2, 6, 20, a))
-    base = Image.alpha_composite(base.convert("RGBA"), grad)
-
-    max_w = int(W * 0.46)
-    size = int(H * 0.075)
+    # title ke peeche sirf ek chhoti dark pill (baaki image poori dikhegi)
+    base = base.convert("RGBA")
+    max_w = int(W * 0.42)
+    size = int(H * 0.07)
     font = _font(size)
     d = ImageDraw.Draw(base)
     while d.textlength(title, font=font) > max_w and size > 28:
@@ -167,11 +160,19 @@ def compose(template_path, song_img, user_img, title):
         font = _font(size)
     while d.textlength(title, font=font) > max_w and len(title) > 3:
         title = title[:-2].rstrip() + "…"
-    pos = (W // 2 + int(W * 0.03), int(H * 0.915))
-    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(glow).text(pos, title, font=font, fill=(150, 200, 255, 255), anchor="mm")
-    base = Image.alpha_composite(base, glow.filter(ImageFilter.GaussianBlur(10)))
-    ImageDraw.Draw(base).text(pos, title, font=font, fill=(255, 255, 255, 255), anchor="mm")
+    cx, cy = int(W * 0.495), int(H * 0.885)
+    tw = d.textlength(title, font=font)
+    pw = max(tw + W * 0.07, W * 0.33) / 2   # purana text dhakne ke liye minimum chaudai
+    ph = H * 0.068
+    pill = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(pill).rounded_rectangle(
+        (cx - pw, cy - ph, cx + pw, cy + ph), int(ph), fill=(4, 10, 28, 238),
+        outline=(150, 200, 255, 220), width=3,
+    )
+    glow = pill.filter(ImageFilter.GaussianBlur(12))
+    base = Image.alpha_composite(base, glow)
+    base = Image.alpha_composite(base, pill)
+    ImageDraw.Draw(base).text((cx, cy), title, font=font, fill=(255, 255, 255, 255), anchor="mm")
     base = base.convert("RGB")
     _circle_photo(song_img, tx, ty, tr, base)
     _circle_photo(user_img, ux, uy, ur, base)
