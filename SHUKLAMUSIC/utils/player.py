@@ -47,7 +47,7 @@ def _buttons_to_html(markup):
 
 async def _call(method, data, file_path=None):
     url = f"https://api.telegram.org/bot{config.BOT_TOKEN}/{method}"
-    async with aiohttp.ClientSession() as session:
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as session:
         if not file_path:
             async with session.post(url, json=data) as response:
                 return await response.json()
@@ -88,7 +88,7 @@ class PlayerMessage:
         else:
             source = html.escape(str(self.photo))
         rich["html"] = (
-            f'<img src="{source}" tg-spoiler/>'
+            f'<figure><img src="{source}" tg-spoiler/></figure>'
             f"<p>{_text_to_html(self.caption)}</p>"
             f"{_buttons_to_html(markup)}"
         )
