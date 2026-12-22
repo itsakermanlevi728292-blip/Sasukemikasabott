@@ -1,146 +1,217 @@
-# -----------------------------------------------
-# 🔸 StrangerMusic Project
-# 🔹 Developed & Maintained by: Shashank Shukla (https://github.com/itzshukla)
-# 📅 Copyright © 2022 – All Rights Reserved
-#
-# 📖 License:
-# This source code is open for educational and non-commercial use ONLY.
-# You are required to retain this credit in all copies or substantial portions of this file.
-# Commercial use, redistribution, or removal of this notice is strictly prohibited
-# without prior written permission from the author.
-#
-# ❤️ Made with dedication and love by ItzShukla
-# -----------------------------------------------
+import glob
+import io
 import os
+import random
 import re
-import aiofiles
+from collections import deque
+
 import aiohttp
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
-from py_yt import VideosSearch
-from config import YOUTUBE_IMG_URL
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from youtubesearchpython.__future__ import VideosSearch
 
-# Constants
-CACHE_DIR = "cache"
-os.makedirs(CACHE_DIR, exist_ok=True)
+from SHUKLAMUSIC import app
 
-PANEL_W, PANEL_H = 763, 545
-PANEL_X = (1280 - PANEL_W) // 2
-PANEL_Y = 88
-TRANSPARENCY = 170
-INNER_OFFSET = 36
+# Templates yahan daalo (jitni chaho, har baar random ek aayega)
+TEMPLATE_DIRS = ["SHUKLAMUSIC/assets/templates", "assets/templates"]
+FONT_PATHS = ["SHUKLAMUSIC/assets/thumb_font.ttf", "assets/thumb_font.ttf"]
+CACHE = "cache"
 
-THUMB_W, THUMB_H = 542, 273
-THUMB_X = PANEL_X + (PANEL_W - THUMB_W) // 2
-THUMB_Y = PANEL_Y + INNER_OFFSET
+# videoid -> user_id (kisne song play kiya)
+REQUESTERS = {}
+_CIRCLES = {}
 
-TITLE_X = 377
-META_X = 377
-TITLE_Y = THUMB_Y + THUMB_H + 10
-META_Y = TITLE_Y + 45
 
-BAR_X, BAR_Y = 388, META_Y + 45
-BAR_RED_LEN = 280
-BAR_TOTAL_LEN = 480
+def register_requester(videoid, user_id):
+    REQUESTERS[videoid] = user_id
 
-ICONS_W, ICONS_H = 415, 45
-ICONS_X = PANEL_X + (PANEL_W - ICONS_W) // 2
-ICONS_Y = BAR_Y + 48
 
-MAX_TITLE_WIDTH = 580
+# ---------------- template ke gol frames dhundhna ----------------
+def find_circles(path):
+    if path in _CIRCLES:
+        return _CIRCLES[path]
+    img = Image.open(path).convert("RGB")
+    W, H = img.size
+    s = 4
+    small = np.asarray(img.resize((W // s, H // s), Image.BILINEAR)).astype(int)
+    mask = small.max(axis=2) < 55
+    h, w = mask.shape
+    seen = np.zeros_like(mask, dtype=bool)
+    found = []
+    for y0 in range(h):
+        for x0 in range(w):
+            if not mask[y0, x0] or seen[y0, x0]:
+                continue
+            q = deque([(y0, x0)])
+            seen[y0, x0] = True
+            pts = []
+            while q:
+                y, x = q.popleft()
+                pts.append((y, x))
+                for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    ny, nx = y + dy, x + dx
+                    if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and not seen[ny, nx]:
+                        seen[ny, nx] = True
+                        q.append((ny, nx))
+            if len(pts) < 400:
+                continue
+            ys = [p[0] for p in pts]
+            xs = [p[1] for p in pts]
+            bw, bh = max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+            fill = len(pts) / (np.pi * bw * bh / 4)
+            if 0.85 < bw / bh < 1.18 and fill > 0.8 and bw > 25:
+                cx = (max(xs) + min(xs)) / 2 * s + s / 2
+                cy = (max(ys) + min(ys)) / 2 * s + s / 2
+                found.append((int(cx), int(cy), int((bw + bh) / 4 * s)))
+    _CIRCLES[path] = sorted(found, key=lambda c: c[1])
+    return _CIRCLES[path]
 
-def trim_to_width(text: str, font: ImageFont.FreeTypeFont, max_w: int) -> str:
-    ellipsis = "…"
-    if font.getlength(text) <= max_w:
-        return text
-    for i in range(len(text) - 1, 0, -1):
-        if font.getlength(text[:i] + ellipsis) <= max_w:
-            return text[:i] + ellipsis
-    return ellipsis
 
-async def get_thumb(videoid: str) -> str:
-    cache_path = os.path.join(CACHE_DIR, f"{videoid}_v4.png")
-    if os.path.exists(cache_path):
-        return cache_path
+# ---------------- helpers ----------------
+def clean_title(title):
+    """Sirf song ka naam: | - ( ) [ ] ke baad ka hissa aur 'official video' hata deta hai"""
+    t = re.split(r"\s[|\-–—]\s|\|", title)[0]
+    t = re.sub(r"[\(\[\{].*?[\)\]\}]", "", t)
+    t = re.sub(
+        r"\b(official|video|audio|lyrical|lyrics|full song|song|hd|4k|music video)\b",
+        "", t, flags=re.I,
+    )
+    t = re.sub(r"\s+", " ", t).strip(" -–—|:")
+    return t or title.strip()
 
-    # YouTube video data fetch
-    results = VideosSearch(f"https://www.youtube.com/watch?v={videoid}", limit=1)
+
+def _font(size):
+    for p in FONT_PATHS:
+        if os.path.exists(p):
+            return ImageFont.truetype(p, size)
+    for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "arial.ttf"):
+        try:
+            return ImageFont.truetype(p, size)
+        except Exception:
+            pass
+    return ImageFont.load_default()
+
+
+def _circle_photo(img, cx, cy, r, canvas):
+    r = r + 5  # frame ke kinare chhupane ke liye
+    d = r * 2
+    img = img.convert("RGB")
+    side = min(img.size)
+    left, top = (img.width - side) // 2, (img.height - side) // 2
+    img = img.crop((left, top, left + side, top + side)).resize((d, d), Image.LANCZOS)
+    mask = Image.new("L", (d * 4, d * 4), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, d * 4 - 1, d * 4 - 1), fill=255)
+    mask = mask.resize((d, d), Image.LANCZOS)
+    canvas.paste(img, (cx - r, cy - r), mask)
+
+
+def _letter_avatar(name):
+    img = Image.new("RGB", (400, 400), (40, 70, 140))
+    d = ImageDraw.Draw(img)
+    d.text((200, 200), (name or "?")[:1].upper(), font=_font(220), fill="white", anchor="mm")
+    return img
+
+
+def compose(template_path, song_img, user_img, title):
+    base = Image.open(template_path).convert("RGB")
+    W, H = base.size
+    circles = find_circles(template_path)
+    if len(circles) < 2:
+        return None
+    (tx, ty, tr), (ux, uy, ur) = circles[0], circles[-1]  # upar = song, neeche = user
+    # neeche dark gradient + title (purana text isse dhak jaata hai)
+    grad = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(grad)
+    top = int(H * 0.70)
+    for y in range(top, H):
+        a = min(252, int(420 * (y - top) / (H - top)))
+        gd.line((0, y, W, y), fill=(2, 6, 20, a))
+    base = Image.alpha_composite(base.convert("RGBA"), grad)
+
+    max_w = int(W * 0.46)
+    size = int(H * 0.075)
+    font = _font(size)
+    d = ImageDraw.Draw(base)
+    while d.textlength(title, font=font) > max_w and size > 28:
+        size -= 2
+        font = _font(size)
+    while d.textlength(title, font=font) > max_w and len(title) > 3:
+        title = title[:-2].rstrip() + "…"
+    pos = (W // 2 + int(W * 0.03), int(H * 0.915))
+    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(glow).text(pos, title, font=font, fill=(150, 200, 255, 255), anchor="mm")
+    base = Image.alpha_composite(base, glow.filter(ImageFilter.GaussianBlur(10)))
+    ImageDraw.Draw(base).text(pos, title, font=font, fill=(255, 255, 255, 255), anchor="mm")
+    base = base.convert("RGB")
+    _circle_photo(song_img, tx, ty, tr, base)
+    _circle_photo(user_img, ux, uy, ur, base)
+    return base
+
+
+# ---------------- network ----------------
+async def _download(url):
+    async with aiohttp.ClientSession() as session:
+        async with session.get(url) as resp:
+            if resp.status == 200:
+                return Image.open(io.BytesIO(await resp.read()))
+    return None
+
+
+async def _user_photo(user_id):
     try:
-        results_data = await results.next()
-        result_items = results_data.get("result", [])
-        if not result_items:
-            raise ValueError("No results found.")
-        data = result_items[0]
-        title = re.sub(r"\W+", " ", data.get("title", "Unsupported Title")).title()
-        thumbnail = data.get("thumbnails", [{}])[0].get("url", YOUTUBE_IMG_URL)
-        duration = data.get("duration")
-        views = data.get("viewCount", {}).get("short", "Unknown Views")
+        user = await app.get_users(user_id)
+        name = user.first_name
+        if user.photo:
+            path = await app.download_media(user.photo.big_file_id, file_name=f"{CACHE}/u{user_id}.jpg")
+            return Image.open(path), name
+        return _letter_avatar(name), name
     except Exception:
-        title, thumbnail, duration, views = "Unsupported Title", YOUTUBE_IMG_URL, None, "Unknown Views"
+        return _letter_avatar("?"), "?"
 
-    is_live = not duration or str(duration).strip().lower() in {"", "live", "live now"}
-    duration_text = "Live" if is_live else duration or "Unknown Mins"
 
-    # Download thumbnail
-    thumb_path = os.path.join(CACHE_DIR, f"thumb{videoid}.png")
+async def get_thumb(videoid):
+    os.makedirs(CACHE, exist_ok=True)
+    user_id = REQUESTERS.get(videoid)
+    out = f"{CACHE}/{videoid}_{user_id}.jpg"
+    if os.path.isfile(out):
+        return out
+
+    title, song_img = "Unknown", None
     try:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(thumbnail) as resp:
-                if resp.status == 200:
-                    async with aiofiles.open(thumb_path, "wb") as f:
-                        await f.write(await resp.read())
+        results = VideosSearch(f"https://www.youtube.com/watch?v={videoid}", limit=1)
+        for r in (await results.next())["result"]:
+            title = r["title"]
+            song_img = await _download(r["thumbnails"][0]["url"].split("?")[0])
     except Exception:
-        return YOUTUBE_IMG_URL
-
-    # Create base image
-    base = Image.open(thumb_path).resize((1280, 720)).convert("RGBA")
-    bg = ImageEnhance.Brightness(base.filter(ImageFilter.BoxBlur(10))).enhance(0.6)
-
-    # Frosted glass panel
-    panel_area = bg.crop((PANEL_X, PANEL_Y, PANEL_X + PANEL_W, PANEL_Y + PANEL_H))
-    overlay = Image.new("RGBA", (PANEL_W, PANEL_H), (255, 255, 255, TRANSPARENCY))
-    frosted = Image.alpha_composite(panel_area, overlay)
-    mask = Image.new("L", (PANEL_W, PANEL_H), 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, PANEL_W, PANEL_H), 50, fill=255)
-    bg.paste(frosted, (PANEL_X, PANEL_Y), mask)
-
-    # Draw details
-    draw = ImageDraw.Draw(bg)
-    try:
-        title_font = ImageFont.truetype("SHUKLAMUSIC/assets/assets/font2.ttf", 32)
-        regular_font = ImageFont.truetype("SHUKLAMUSIC/assets/assets/font.ttf", 18)
-    except OSError:
-        title_font = regular_font = ImageFont.load_default()
-
-    thumb = base.resize((THUMB_W, THUMB_H))
-    tmask = Image.new("L", thumb.size, 0)
-    ImageDraw.Draw(tmask).rounded_rectangle((0, 0, THUMB_W, THUMB_H), 20, fill=255)
-    bg.paste(thumb, (THUMB_X, THUMB_Y), tmask)
-
-    draw.text((TITLE_X, TITLE_Y), trim_to_width(title, title_font, MAX_TITLE_WIDTH), fill="black", font=title_font)
-    draw.text((META_X, META_Y), f"YouTube | {views}", fill="black", font=regular_font)
-
-    # Progress bar
-    draw.line([(BAR_X, BAR_Y), (BAR_X + BAR_RED_LEN, BAR_Y)], fill="red", width=6)
-    draw.line([(BAR_X + BAR_RED_LEN, BAR_Y), (BAR_X + BAR_TOTAL_LEN, BAR_Y)], fill="gray", width=5)
-    draw.ellipse([(BAR_X + BAR_RED_LEN - 7, BAR_Y - 7), (BAR_X + BAR_RED_LEN + 7, BAR_Y + 7)], fill="red")
-
-    draw.text((BAR_X, BAR_Y + 15), "00:00", fill="black", font=regular_font)
-    end_text = "Live" if is_live else duration_text
-    draw.text((BAR_X + BAR_TOTAL_LEN - (90 if is_live else 60), BAR_Y + 15), end_text, fill="red" if is_live else "black", font=regular_font)
-
-    # Icons
-    icons_path = "SHUKLAMUSIC/assets/assets/play_icons.png"
-    if os.path.isfile(icons_path):
-        ic = Image.open(icons_path).resize((ICONS_W, ICONS_H)).convert("RGBA")
-        r, g, b, a = ic.split()
-        black_ic = Image.merge("RGBA", (r.point(lambda *_: 0), g.point(lambda *_: 0), b.point(lambda *_: 0), a))
-        bg.paste(black_ic, (ICONS_X, ICONS_Y), black_ic)
-
-    # Cleanup and save
-    try:
-        os.remove(thumb_path)
-    except OSError:
         pass
+    if song_img is None:
+        for q in ("maxresdefault", "hqdefault"):
+            try:
+                song_img = await _download(f"https://i.ytimg.com/vi/{videoid}/{q}.jpg")
+                if song_img:
+                    break
+            except Exception:
+                pass
+    if song_img is None:
+        return "https://telegra.ph/file/ac5a9bdc4a4b7f2bba9ea.jpg"
 
-    bg.save(cache_path)
-    return cache_path
+    # YouTube ki original thumbnail (agar template na mile to yehi jayegi)
+    fallback = f"{CACHE}/{videoid}.jpg"
+    song_img.convert("RGB").save(fallback)
+
+    templates = []
+    for folder in TEMPLATE_DIRS:
+        templates += glob.glob(f"{folder}/*.jpg") + glob.glob(f"{folder}/*.png")
+    if not templates:
+        return fallback
+    user_img = (await _user_photo(user_id))[0] if user_id else _letter_avatar("♪")
+    random.shuffle(templates)
+    for path in templates:
+        try:
+            result = compose(path, song_img, user_img, clean_title(title))
+            if result:
+                result.save(out, quality=92)
+                return out
+        except Exception as ex:
+            print(f"Thumbnail template failed ({path}): {ex}")
+    return fallback
