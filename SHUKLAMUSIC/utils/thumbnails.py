@@ -77,7 +77,9 @@ def find_circles(path):
 # ---------------- helpers ----------------
 def clean_title(title):
     """Sirf song ka naam: | - ( ) [ ] ke baad ka hissa aur 'official video' hata deta hai"""
-    t = re.split(r"\s[|\-–—]\s|\||\.{2,}|…", title)[0]
+    parts = [p for p in re.split(r"\s[|\-–—]\s|\||\.{2,}|…", title) if p.strip()]
+    # singers ke naam (comma wale) chhod ke gaane ka naam chuno
+    t = next((p for p in parts if "," not in p and "&" not in p), parts[0] if parts else title)
     t = re.sub(r"[\(\[\{].*?[\)\]\}]", "", t)
     t = re.sub(
         r"\b(official|video|audio|lyrical|lyrics|full song|song|hd|4k|music video)\b",
@@ -142,6 +144,19 @@ def _letter_avatar(name):
     return img
 
 
+def _accent(base, cx, cy, r):
+    """Frame ki ring ka chamakta colour (pill ka border isi se match hoga)"""
+    a = np.asarray(base.convert("RGB")).astype(int)
+    h, w = a.shape[:2]
+    yy, xx = np.ogrid[:h, :w]
+    dist = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)
+    ring = a[(dist > r + 8) & (dist < r + 40)]
+    if len(ring) == 0:
+        return (150, 200, 255)
+    bright = ring[np.argsort(ring.sum(axis=1))[-max(10, len(ring) // 8):]]
+    return tuple(int(v) for v in bright.mean(axis=0))
+
+
 def compose(template_path, song_img, user_img, title):
     base = Image.open(template_path).convert("RGB")
     W, H = base.size
@@ -150,6 +165,7 @@ def compose(template_path, song_img, user_img, title):
         return None
     (tx, ty, tr), (ux, uy, ur) = circles[0], circles[-1]  # upar = song, neeche = user
     # title ke peeche sirf ek chhoti dark pill (baaki image poori dikhegi)
+    accent = _accent(base, ux, uy, ur)
     base = base.convert("RGBA")
     max_w = int(W * 0.42)
     size = int(H * 0.07)
@@ -166,8 +182,8 @@ def compose(template_path, song_img, user_img, title):
     ph = H * 0.068
     pill = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ImageDraw.Draw(pill).rounded_rectangle(
-        (cx - pw, cy - ph, cx + pw, cy + ph), int(ph), fill=(4, 10, 28, 238),
-        outline=(150, 200, 255, 220), width=3,
+        (cx - pw, cy - ph, cx + pw, cy + ph), int(ph), fill=(6, 8, 18, 238),
+        outline=accent + (230,), width=3,
     )
     glow = pill.filter(ImageFilter.GaussianBlur(12))
     base = Image.alpha_composite(base, glow)
