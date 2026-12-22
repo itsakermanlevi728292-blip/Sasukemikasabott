@@ -24,6 +24,10 @@ FONT_PATHS = [
 ]
 CACHE = "cache"
 
+# True  = upar PFP, neeche song thumbnail
+# False = upar song thumbnail, neeche PFP
+SWAP = True
+
 # videoid -> user_id (kisne song play kiya)
 REQUESTERS = {}
 _CIRCLES = {}
@@ -163,9 +167,10 @@ def compose(template_path, song_img, user_img, title):
     circles = find_circles(template_path)
     if len(circles) < 2:
         return None
-    (tx, ty, tr), (ux, uy, ur) = circles[0], circles[-1]  # upar = song, neeche = user
+    upper, lower = circles[0], circles[-1]
+    (tx, ty, tr), (ux, uy, ur) = (lower, upper) if SWAP else (upper, lower)
     # title ke peeche sirf ek chhoti dark pill (baaki image poori dikhegi)
-    accent = _accent(base, ux, uy, ur)
+    accent = _accent(base, lower[0], lower[1], lower[2])
     base = base.convert("RGBA")
     max_w = int(W * 0.42)
     size = int(H * 0.07)
@@ -253,7 +258,8 @@ async def get_thumb(videoid):
     for root in ("SHUKLAMUSIC/assets", "assets"):
         for ext in ("jpg", "jpeg", "png"):
             templates += glob.glob(f"{root}/**/template*.{ext}", recursive=True)
-    templates = list(dict.fromkeys(templates))
+    # 2-byte wali khaali ya kharab files skip
+    templates = [p for p in dict.fromkeys(templates) if os.path.getsize(p) > 5000]
     if not templates:
         return fallback
     user_img = (await _user_photo(user_id))[0] if user_id else _letter_avatar("♪")
