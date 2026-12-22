@@ -14,7 +14,14 @@ from SHUKLAMUSIC import app
 
 # Templates yahan daalo (jitni chaho, har baar random ek aayega)
 TEMPLATE_DIRS = ["SHUKLAMUSIC/assets/templates", "assets/templates"]
-FONT_PATHS = ["SHUKLAMUSIC/assets/thumb_font.ttf", "assets/thumb_font.ttf"]
+FONT_PATHS = [
+    "SHUKLAMUSIC/assets/thumb_font.ttf",
+    "assets/thumb_font.ttf",
+    # thumb_font.ttf na ho to repo ki ye fonts try hongi
+    "SHUKLAMUSIC/assets/font2.ttf",
+    "SHUKLAMUSIC/assets/font.ttf",
+    "SHUKLAMUSIC/assets/font3.ttf",
+]
 CACHE = "cache"
 
 # videoid -> user_id (kisne song play kiya)
@@ -202,6 +209,11 @@ async def get_thumb(videoid):
     templates = []
     for folder in TEMPLATE_DIRS:
         templates += glob.glob(f"{folder}/*.jpg") + glob.glob(f"{folder}/*.png")
+    # assets ke andar kahin bhi "template*.jpg/png" naam ki image mil jaye
+    for root in ("SHUKLAMUSIC/assets", "assets"):
+        for ext in ("jpg", "jpeg", "png"):
+            templates += glob.glob(f"{root}/**/template*.{ext}", recursive=True)
+    templates = list(dict.fromkeys(templates))
     if not templates:
         return fallback
     user_img = (await _user_photo(user_id))[0] if user_id else _letter_avatar("♪")
