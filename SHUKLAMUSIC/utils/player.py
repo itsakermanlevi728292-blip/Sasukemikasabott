@@ -117,7 +117,13 @@ async def send_player(chat_id, photo, caption, reply_markup):
         return message
     except Exception as ex:
         print(f"Rich player failed: {ex}")
-        return await app.send_photo(
-            chat_id, photo=photo, caption=caption, reply_markup=reply_markup,
-            has_spoiler=True,
-        )
+        try:
+            return await app.send_photo(
+                chat_id, photo=photo, caption=caption,
+                reply_markup=reply_markup, has_spoiler=True,
+            )
+        except TypeError:
+            # purane Pyrogram me has_spoiler nahi hota
+            return await app.send_photo(
+                chat_id, photo=photo, caption=caption, reply_markup=reply_markup
+            )
